@@ -485,7 +485,7 @@ function agentRow(m, sid) {
     const by = card.by ? ` by ${L.member(card.by).name}` : '';
     inner.append(h('div', { class: `card-in ${card.type}` },
       h('div', { class: 'row between' }, h('div', { class: 'card-title' }, card.type === 'computer' ? `🖥️ ${card.title}` : card.title),
-        card.status ? h('span', { class: `pill st-${card.status}` }, card.status === 'running' ? h('span', { class: 'spin' }) : null, `${STATUS[card.status] || card.status}${['approved', 'declined', 'done'].includes(card.status) ? by : ''}`) : null),
+        card.status ? h('span', { class: `pill st-${card.type === 'task' ? 'done' : card.status}` }, card.status === 'running' ? h('span', { class: 'spin' }) : null, card.type === 'task' ? 'Scheduled' : `${STATUS[card.status] || card.status}${['approved', 'declined', 'done'].includes(card.status) ? by : ''}`) : null),
       card.site && card.type === 'approval' ? h('div', { class: 'card-site' }, `🔒 Will act on ${card.site}`) : null,
       (card.lines || []).length ? h('div', { class: 'card-lines' }, card.lines.map((l) => h('div', {}, l))) : null,
       card.image ? h('img', { class: 'card-img', src: card.image, alt: 'Screenshot', onclick: () => openModal(card.title, h('img', { src: card.image, style: 'width:100%;border-radius:14px' })) }) : null));
