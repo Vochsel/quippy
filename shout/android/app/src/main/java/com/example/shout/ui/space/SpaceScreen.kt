@@ -141,6 +141,7 @@ fun SpaceScreen(
     var showInfo by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var showBuilder by remember { mutableStateOf(false) }
+    var showSource by remember { mutableStateOf(false) }
     val sheet = remember { ChatSheetState(Detent.Peek) }
 
     Scaffold(
@@ -232,6 +233,7 @@ fun SpaceScreen(
         onTool = { t -> showInfo = false; Haptics.light(view); vm.runTool(sid, t) },
         onRename = { showInfo = false; showRename = true },
         onChange = { showInfo = false; showBuilder = true },
+        onSource = { showInfo = false; showSource = true },
         onArchive = {
             showInfo = false
             scope.launch {
@@ -249,6 +251,8 @@ fun SpaceScreen(
                 .onFailure { toaster.show(it.message ?: "Couldn't rename", error = true) }
         }
     }
+
+    if (showSource && space != null) SourceSheet(gid, space, onDismiss = { showSource = false })
 
     if (showBuilder && space != null) BuilderSheet(
         gid = gid,
@@ -289,8 +293,7 @@ private fun SpaceWithApp(
         busy != null -> busy
         last == null -> "Chat about ${space.name}…"
         last.kind == "event" -> last.text
-        last.kind == "ai" -> "✦ Shout: ${last.text}"
-        last.isAgent -> "✦ ${live.agent?.name ?: "Shout"}: ${last.previewText()}"
+        last.kind == "ai" || last.isAgent -> "✦ ${live.agent?.name?.ifBlank { null } ?: "Shout"}: ${last.previewText()}"
         else -> "${live.member(last.userId)?.name ?: "Someone"}: ${last.text.ifBlank { if (last.media?.isVideo == true) "🎥 Video" else "📷 Photo" }}"
     }
 
@@ -337,6 +340,7 @@ private fun SpaceInfoSheet(
     onTool: (com.example.shout.data.Tool) -> Unit,
     onRename: () -> Unit,
     onChange: () -> Unit,
+    onSource: () -> Unit,
     onArchive: () -> Unit,
 ) {
     var confirmArchive by remember { mutableStateOf(false) }
@@ -384,6 +388,15 @@ private fun SpaceInfoSheet(
             Spacer(Modifier.height(20.dp))
             ShoutCard(Modifier.fillMaxWidth(), onClick = onChange) { Text(if (space.app != null) "Change this app ✦" else "Add an app ✦", color = Tokens.accent, style = MaterialTheme.typography.titleSmall) }
             Spacer(Modifier.height(8.dp))
+            if (space.app != null) {
+                ShoutCard(Modifier.fillMaxWidth(), onClick = onSource) {
+                    Column {
+                        Text("View source", color = Tokens.text, style = MaterialTheme.typography.titleSmall)
+                        Text("The app's logic and page, as the server runs them", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             ShoutCard(Modifier.fillMaxWidth(), onClick = onRename) { Text("Rename", color = Tokens.text, style = MaterialTheme.typography.titleSmall) }
             Spacer(Modifier.height(8.dp))
             ShoutCard(Modifier.fillMaxWidth(), onClick = { confirmArchive = true }) { Text("Archive space", color = Tokens.bad, style = MaterialTheme.typography.titleSmall) }

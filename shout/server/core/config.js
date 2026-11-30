@@ -39,6 +39,8 @@ export function buildConfig(env = {}) {
       // host:port pairs on private networks the agent's browser may open (demo sites).
       allowPrivateHosts: (env.SHOUT_COMPUTER_ALLOW_PRIVATE || '').split(',').map((s) => s.trim()).filter(Boolean),
       enabled: env.SHOUT_COMPUTER !== 'off',
+      // Dev only: "moorepark.demo=127.0.0.1,fairwaythreads.demo=127.0.0.1" (Node runtime).
+      hostMap: Object.fromEntries((env.SHOUT_COMPUTER_HOST_MAP || '').split(',').map((s) => s.trim().split('=')).filter((x) => x.length === 2 && x[0] && x[1])),
     },
   };
 }

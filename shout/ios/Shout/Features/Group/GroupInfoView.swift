@@ -38,6 +38,33 @@ struct GroupInfoView: View {
                         .card()
                     }
 
+                    if let agent = store.agent {
+                        NavigationLink {
+                            AgentSettingsView(store: store)
+                        } label: {
+                            HStack(spacing: Theme.Spacing.m) {
+                                AgentAvatar(emoji: agent.emoji, size: 38)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("✦ \(agent.name)")
+                                        .font(Theme.Fonts.headline)
+                                        .foregroundStyle(Theme.text)
+                                    Text("\(agent.mode.title) · \(agent.mode.blurb)")
+                                        .font(Theme.Fonts.caption)
+                                        .foregroundStyle(Theme.muted)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+                            }
+                            .card()
+                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                                .strokeBorder(Theme.aiGradient, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(agent.name) settings")
+                    }
+
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                         SectionHeader(title: "Members", trailing: "\(store.online.count) online")
                         VStack(spacing: 0) {

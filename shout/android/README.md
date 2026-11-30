@@ -8,6 +8,8 @@ It implements the contract in `../docs`:
 - `PROTOCOL.md` for REST, the live WebSocket and push
 - `APPS.md` for the pinned-page WebView bridge and the params JSON Schema rendered as native forms
 - `DESIGN.md` for every screen and the visual tokens
+- `AGENT.md` for the group agent: agent rows, cards with buttons, reactions, `@` mentions,
+  agent settings (vault, scheduled tasks, activity, memory), template remixes and app source
 
 ## Build
 
@@ -113,10 +115,11 @@ app/src/main/java/com/example/shout/
   ui/today/    attention cards with quick actions, group cards
   ui/group/    lounge with the live space rail, group info
   ui/space/    pinned WebView (file chooser, JS bridge), three-detent chat sheet, space info
-  ui/chat/     transcript, composer, ✦ private ask, chips, / commands, whisper card
+  ui/chat/     transcript, composer, ✦ private ask, chips, / commands, @ mentions, whisper card,
+               agent rows, cards and buttons, reactions (AgentParts.kt)
   ui/actions/  action form generated from a tool's JSON Schema
-  ui/builder/  New space / Change this app: templates, build with progress, preview, publish
-  ui/agent/    "Use with an agent": MCP endpoint, token, Claude Code command, tool schemas
+  ui/builder/  New space / Change this app: templates (as-is or remixed), build with progress, preview, publish
+  ui/agent/    "Use with an agent" (MCP endpoint, token, tool schemas) and the group agent's settings
   ui/profile/  name, colour, notifications, server, sign out
   ui/media/    full-screen image (pinch to zoom) and ExoPlayer video
   util/        time formatting, haptics, sharing, media upload, JSON helpers
@@ -133,6 +136,13 @@ app/src/main/java/com/example/shout/
   `inset` set to the chat sheet's peek height in dp (which is CSS px in the WebView). It reloads
   whenever the app's version changes. `window.ShoutAndroid.postMessage` handles `haptic` and
   `openChat`.
+- **The group agent (AGENT.md).** Every v2 field is optional, so older servers still work: no
+  `agent` in the snapshot means no `@` suggestion for it, and agent endpoints that 404 show a
+  friendly "this server doesn't have … yet". A `message` event whose id is already known replaces
+  that message, which is how cards change status and reactions update. Reactions are toggled
+  optimistically and fall back to REST when the socket is down; card buttons are only enabled
+  while the card is pending (or has no status). Vault values are write-only: the "Add a secret"
+  field is masked, kept out of saved state, and never shown again.
 - **App builds are slow.** Building an app with AI takes a few minutes. The request is allowed
   up to about 6 minutes, and the builder sheet stays open (it can't be swiped away) until the build
   finishes or you cancel it.

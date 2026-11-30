@@ -5,6 +5,8 @@ import SwiftUI
 /// Compose (templates or a description) → building (steps tick over on a timer while the
 /// 1–5 minute draft request runs) → result (editable name/emoji, live preview, tools,
 /// playtest badge) → publish. With `changing`, publish updates that space in place.
+/// AGENT.md: picking a template with no description creates it as-is; with a description it
+/// remixes the template (`POST …/drafts {prompt, templateId}`) through the same draft flow.
 struct BuilderSheet: View {
     let store: GroupStore
     let changing: Space?
@@ -31,9 +33,14 @@ struct BuilderSheet: View {
     @State private var buildTask: Task<Void, Never>?
     @State private var askChatName = false
     @State private var chatName = ""
+    /// "⛳ Golf" while remixing a template.
+    @State private var remixLabel: String?
     @FocusState private var promptFocused: Bool
 
     private var groupName: String { store.group?.name ?? "the group" }
+    private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// With a description, tapping a template remixes it instead of adding it as-is.
+    private var remixes: Bool { !trimmedPrompt.isEmpty }
     private var isBuilding: Bool { if case .building = phase { return true } else { return false } }
 
     var body: some View {
@@ -43,7 +50,7 @@ struct BuilderSheet: View {
                 case .compose:
                     compose
                 case .building(let started):
-                    BuildingView(started: started, changing: changing != nil) { cancelBuild() }
+                    BuildingView(started: started, changing: changing != nil, remixing: remixLabel) { cancelBuild() }
                 case .result(let draft):
                     result(draft)
                 case .failed(let message):
@@ -135,12 +142,20 @@ struct BuilderSheet: View {
                     .card()
                 } else {
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                        Text("Start with").font(Theme.Fonts.headline).foregroundStyle(Theme.text)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Start from a template").font(Theme.Fonts.headline).foregroundStyle(Theme.text)
+                            Text(remixes ? "Tap one to remix it with your description below ✦"
+                                         : "Tap one to add it as-is, or describe a twist below first to remix it.")
+                                .font(Theme.Fonts.caption)
+                                .foregroundStyle(remixes ? Theme.accent : Theme.muted)
+                                .animation(.easeOut(duration: 0.2), value: remixes)
+                        }
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                             ForEach(templates) { template in
                                 TemplateTile(emoji: template.emoji, name: template.name, blurb: template.blurb,
-                                             busy: creating == template.id) {
-                                    pickTemplate(template.appId)
+                                             busy: creating == template.id,
+                                             remix: remixes && template.appId != nil) {
+                                    pickTemplate(template)
                                 }
                                 .disabled(creating != nil)
                             }
@@ -173,11 +188,11 @@ struct BuilderSheet: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
-            Button(action: build) {
+            Button { build() } label: {
                 Text(changing == nil ? "Build it ✦" : "Rebuild it ✦")
             }
             .buttonStyle(.shoutPrimary)
-            .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).count < 4)
+            .disabled(trimmedPrompt.count < 4)
             .padding(Theme.Spacing.l)
             .background(Theme.bg)
         }
@@ -276,11 +291,15 @@ struct BuilderSheet: View {
 
     // MARK: Work
 
-    private func pickTemplate(_ appId: String?) {
+    private func pickTemplate(_ template: Template) {
         Haptics.light()
-        guard let appId else {
+        guard let appId = template.appId else {
             chatName = ""
             askChatName = true
+            return
+        }
+        if remixes {
+            build(templateId: appId, label: "\(template.emoji) \(template.name)")
             return
         }
         creating = appId
@@ -315,11 +334,13 @@ struct BuilderSheet: View {
         }
     }
 
-    private func build() {
-        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Builds a draft from the description; with `templateId`, remixes that template.
+    private func build(templateId: String? = nil, label: String? = nil) {
+        let text = trimmedPrompt
         guard !text.isEmpty else { return }
         promptFocused = false
         Haptics.medium()
+        remixLabel = templateId == nil ? nil : label
         withAnimation { phase = .building(started: Date()) }
         let api = app.api
         let groupId = store.groupId
@@ -327,7 +348,8 @@ struct BuilderSheet: View {
         let theme = colorScheme == .dark ? "dark" : "light"
         buildTask = Task {
             do {
-                let draft = try await api.createDraft(groupId: groupId, prompt: text, spaceId: spaceId, theme: theme)
+                let draft = try await api.createDraft(groupId: groupId, prompt: text, spaceId: spaceId,
+                                                      templateId: templateId, theme: theme)
                 guard !Task.isCancelled else { return }
                 name = changing?.name ?? draft.name
                 emoji = changing?.emoji ?? draft.emoji
@@ -376,6 +398,8 @@ private struct TemplateTile: View {
     let name: String
     let blurb: String
     let busy: Bool
+    /// Tapping remixes it (there's a description) rather than adding it as-is.
+    var remix = false
     let action: () -> Void
 
     var body: some View {
@@ -384,7 +408,16 @@ private struct TemplateTile: View {
                 HStack {
                     Text(emoji).font(.system(size: 28))
                     Spacer()
-                    if busy { ProgressView() }
+                    if busy {
+                        ProgressView()
+                    } else if remix {
+                        Text("Remix ✦")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(Theme.accentText)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(Theme.aiGradient, in: Capsule())
+                            .transition(.scale.combined(with: .opacity))
+                    }
                 }
                 Text(name).font(Theme.Fonts.headline).foregroundStyle(Theme.text)
                 Text(blurb)
@@ -394,8 +427,16 @@ private struct TemplateTile: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .card(padding: Theme.Spacing.m)
+            .overlay {
+                if remix {
+                    RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                        .strokeBorder(Theme.aiGradient, lineWidth: 1.5)
+                }
+            }
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: remix)
         }
         .buttonStyle(.plain)
+        .accessibilityHint(remix ? "Remixes this template with your description" : "Adds it as-is")
     }
 }
 
@@ -404,6 +445,8 @@ private struct TemplateTile: View {
 private struct BuildingView: View {
     let started: Date
     let changing: Bool
+    /// "⛳ Golf" when remixing a template.
+    var remixing: String? = nil
     var onCancel: () -> Void
 
     private static let steps = ["Designing the state", "Writing the actions", "Drawing the page", "Bots are playtesting…"]
@@ -431,7 +474,7 @@ private struct BuildingView: View {
                         .font(.system(size: 54, weight: .bold))
                         .foregroundStyle(Theme.aiGradient)
                 }
-                Text(changing ? "Reworking your app" : "Building your space")
+                Text(changing ? "Reworking your app" : remixing.map { "Remixing \($0)" } ?? "Building your space")
                     .font(Theme.Fonts.title)
                     .foregroundStyle(Theme.text)
 

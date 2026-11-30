@@ -1,7 +1,8 @@
 # Shout for iOS
 
-Native SwiftUI client for Shout (groups → lounge + spaces with a pinned live mini-app).
-The contract is `../docs/PROTOCOL.md`, `../docs/APPS.md` and `../docs/DESIGN.md`.
+Native SwiftUI client for Shout (groups → lounge + spaces with a pinned live mini-app, and a
+per-group AI agent). The contract is `../docs/PROTOCOL.md`, `../docs/AGENT.md`, `../docs/APPS.md`
+and `../docs/DESIGN.md`.
 
 - Swift 5 language mode, SwiftUI + Observation, **iOS 17+**, iPhone.
 - No third-party packages. URLSession for REST, `URLSessionWebSocketTask` for the live socket,
@@ -91,11 +92,14 @@ Shout/
               navigation, live stores), PushManager, RootView
   Core/       JSONValue (+ order-preserving parser), JSONValueDecoder, Models, APIClient,
               LiveSocket (WebSocket: backoff 1→30 s, ping 25 s, acks), GroupStore (snapshot +
-              live events, optimistic sends, history paging), Keychain, ServerConfig, DeepLink, Formatting
+              live events, replace-by-id, optimistic sends/reactions, card presses, history paging),
+              Mentions, Keychain, ServerConfig, DeepLink, Formatting
   Features/   Welcome (onboarding, create/join, invite card) · Today · Group (lounge + space rail,
-              group info) · Space (pinned page + chat sheet, space info) · Chat (messages, composer,
-              chips, / commands, media) · ActionForm (JSON Schema → native form) · Whisper ·
-              Builder (new space / change this app) · Agent · Profile (settings, server URL)
+              group info) · Space (pinned page + chat sheet, space info, app source) · Chat (messages,
+              agent rows + cards + reactions, composer, @mentions, chips, / commands, media) ·
+              ActionForm (JSON Schema → native form) · Whisper · Builder (new space, templates and
+              remixes, change this app) · Agent (agent settings: vault, scheduled, activity, memory;
+              "use with an agent" MCP info) · Profile (settings, server URL)
   UI/         Theme (DESIGN.md tokens, light/dark), components, haptics, toasts
   Web/        ShoutWebView (WKWebView + `shout` bridge + JS dialogs), SpacePageView (view URL lifecycle)
 ```
@@ -106,6 +110,10 @@ Shout/
   order — action forms render params in the order the app author wrote them. Decoding is lenient
   (missing optional fields fall back to defaults) so a slightly newer server doesn't break the app.
 - Chat actions go over the socket when it's live (acks by `clientId`) and fall back to REST otherwise.
+  That includes AGENT.md's `react` and `press`.
+- A `message` event whose id is already in the chat **replaces** that message (agent cards change
+  status, computer cards add steps, reactions change). Agent fields (`agent`, `card`, `buttons`,
+  `reactions`, the snapshot's `agent`) are optional, so older servers keep working.
 - The pinned page gets `theme` (current colour scheme) and `inset` (peek height + home-indicator area) and is
   reloaded when the space's app version changes, the colour scheme changes, or its view token expires.
 - `Core/` deliberately avoids UIKit/SwiftUI (except `Keychain`), so it can be type-checked and tested

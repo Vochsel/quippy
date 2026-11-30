@@ -47,6 +47,23 @@ server that's always on, so don't run the test from your laptop.
   footy-tipping comp or a trip kitty, so the group sees what "make an app for us"
   means.
 
+## 4b. Meet the agent
+
+- It's in every group as **✦ Shout** (rename it in Group info → ✦ Shout). Mention
+  `@Shout` and it answers in the chat. In Helpful mode it also reacts now and then, and
+  offers to help when you're planning something.
+- Put logins and member numbers in **Group info → ✦ Shout → Vault**. It can type them into
+  websites but nobody (it included) can read them back.
+- Ask it to book something and it researches first (read-only), then posts an **Approve**
+  card. Nothing is booked or bought until one of you taps Approve.
+- "@Shout every Thursday at 6pm check tee times for Saturday" sets a standing job; see and
+  cancel jobs under ✦ Shout → Scheduled.
+- "@Shout add a skins game to the golf app" changes the app for everyone once someone taps
+  Update. Golf and Weekly video are ordinary apps you can change like any other.
+- Booking real courses depends on the course's website: some need logins, CAPTCHAs or card
+  payments the agent can't do. Start with a site you've checked works, and remember tee-time
+  bookings are real.
+
 ## 5. What to watch (the real test)
 
 | Week | Healthy | Worry |

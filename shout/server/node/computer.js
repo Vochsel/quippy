@@ -4,7 +4,8 @@
 import { createRequire } from 'node:module';
 import { SNAPSHOT_JS, makePolicy } from '../core/computer.js';
 
-export function playwrightComputer({ log = console } = {}) {
+// hostMap: { 'moorepark.demo': '127.0.0.1' } resolves names inside the agent's browser only.
+export function playwrightComputer({ log = console, hostMap = {} } = {}) {
   let pw = null;
   try {
     pw = createRequire(import.meta.url)('playwright');
@@ -13,7 +14,18 @@ export function playwrightComputer({ log = console } = {}) {
   }
   if (!pw) return null;
   let browserP = null;
-  const browser = () => (browserP ||= pw.chromium.launch({ args: ['--disable-dev-shm-usage'] }).catch((e) => { browserP = null; throw e; }));
+  // One shared Chromium; relaunched if it ever crashes or disconnects.
+  const browser = async () => {
+    if (browserP) {
+      const b = await browserP.catch(() => null);
+      if (b && b.isConnected()) return b;
+      browserP = null;
+    }
+    const rules = Object.entries(hostMap).map(([host, ip]) => `MAP ${host} ${ip}`).join(', ');
+    browserP = pw.chromium.launch({ args: ['--disable-dev-shm-usage', ...(rules ? [`--host-resolver-rules=${rules}`] : [])] }).then((b) => { b.on('disconnected', () => { browserP = null; }); return b; });
+    browserP.catch(() => { browserP = null; });
+    return browserP;
+  };
 
   return {
     name: 'playwright',

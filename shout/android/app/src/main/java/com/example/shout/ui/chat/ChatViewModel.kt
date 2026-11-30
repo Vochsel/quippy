@@ -199,13 +199,13 @@ class ChatViewModel(private val c: AppContainer, val gid: String, val sid: Strin
         val who = original.reactions[emoji].orEmpty()
         val nextWho = if (me in who) who - me else who + me
         val next = LinkedHashMap(original.reactions).apply { if (nextWho.isEmpty()) remove(emoji) else put(emoji, nextWho) }
-        conn.replaceMessage(original.copy(reactions = next))
+        conn.replaceMessage(sid, original.copy(reactions = next))
         viewModelScope.launch {
             runCatching { conn.react(sid, messageId, emoji) }
                 .onFailure { e ->
                     // Put back what the server last said, unless it has already sent something newer.
                     val now = live.value.message(sid, messageId)
-                    if (now?.reactions == next) conn.replaceMessage(now.copy(reactions = original.reactions))
+                    if (now?.reactions == next) conn.replaceMessage(sid, now.copy(reactions = original.reactions))
                     _events.tryEmit(ChatEvent.Error(e.message ?: "Couldn't react"))
                 }
         }

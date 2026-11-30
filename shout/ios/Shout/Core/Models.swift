@@ -728,12 +728,14 @@ struct AgentSettings: Hashable {
     var rawMode: String
     var allowedHosts: [String]
     var memory: [String]
+    /// False when the server has no AI set up (the agent can't run yet). Optional on the wire.
+    var available: Bool = true
 
     var mode: AgentMode { AgentMode(rawValue: rawMode) ?? .helpful }
 }
 
 extension AgentSettings: Decodable {
-    enum CodingKeys: String, CodingKey { case name, emoji, mode, allowedHosts, memory }
+    enum CodingKeys: String, CodingKey { case name, emoji, mode, allowedHosts, memory, available }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = c.lenient(.name, "Shout")
@@ -741,6 +743,23 @@ extension AgentSettings: Decodable {
         rawMode = c.lenient(.mode, "helpful")
         allowedHosts = c.lossyArray(.allowedHosts)
         memory = c.lossyArray(.memory)
+        available = c.lenient(.available, true)
+    }
+}
+
+extension AgentSettings {
+    /// "https://www.MoorePark.example/book" → "www.moorepark.example". Nil when it isn't a host.
+    static func normalizedHost(_ input: String) -> String? {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let range = text.range(of: "://") { text = String(text[range.upperBound...]) }
+        if let cut = text.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) { text = String(text[..<cut]) }
+        if let at = text.lastIndex(of: "@") { text = String(text[text.index(after: at)...]) }
+        if let colon = text.firstIndex(of: ":") { text = String(text[..<colon]) }
+        while text.hasSuffix(".") { text.removeLast() }
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789.-")
+        guard text.contains("."), !text.hasPrefix("."), !text.hasPrefix("-"), !text.contains(".."),
+              text.allSatisfy({ allowed.contains($0) }) else { return nil }
+        return text
     }
 }
 

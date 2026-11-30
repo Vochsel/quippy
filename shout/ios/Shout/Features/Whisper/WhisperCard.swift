@@ -5,6 +5,7 @@ struct WhisperCard: View {
     let state: WhisperState
     var toolTitle: (WhisperAction) -> String
     var spaceLabel: (WhisperAction) -> String? = { _ in nil }
+    var agentName = "Shout"
     var onShare: () -> Void
     var onDismiss: () -> Void
 
@@ -38,7 +39,7 @@ struct WhisperCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     RoundedRectangle(cornerRadius: 5).fill(Theme.surface2).frame(height: 12)
                     RoundedRectangle(cornerRadius: 5).fill(Theme.surface2).frame(height: 12).padding(.trailing, 60)
-                    Text("Shout is thinking…")
+                    Text("\(agentName) is thinking…")
                         .font(Theme.Fonts.caption)
                         .foregroundStyle(Theme.muted)
                 }

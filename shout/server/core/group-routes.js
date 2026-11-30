@@ -5,6 +5,7 @@
 import { json, err, readJson, HttpError } from './util.js';
 import { viewToken } from './tokens.js';
 import { renderPage, pageHeaders } from './sdk.js';
+import { BUILTIN_APPS } from './builtin-apps.gen.js';
 
 export async function viewUrl(engine, { origin, userId, spaceId, theme, inset }) {
   const token = await viewToken(engine.config.secret, { userId, groupId: engine.gid, spaceId });
@@ -100,6 +101,7 @@ async function route(engine, request, id) {
     if (rest.length === 1 && method === 'PATCH') return json({ agent: engine.agent.update(body) });
     if (rest[1] === 'tasks' && method === 'GET') return json({ tasks: engine.agent.listTasks() });
     if (rest[1] === 'tasks' && rest[2] && method === 'DELETE') return json(engine.agent.cancelTask(rest[2]));
+    if (rest[1] === 'tasks' && rest[2] && rest[3] === 'run' && method === 'POST') { engine.agent.runTaskNow(rest[2]); return json({ ok: true }); }
     if (rest[1] === 'activity' && method === 'GET') return json({ activity: engine.agent.activity() });
   }
   if (rest[0] === 'secrets') {
@@ -111,7 +113,8 @@ async function route(engine, request, id) {
   if (rest[0] === 'apps' && method === 'GET') {
     const group = engine.meta.spaces.filter((x) => !x.archived && engine.apps.get(x.id)?.def.source === 'generated')
       .map((x) => { const d = engine.apps.get(x.id).def; return { spaceId: x.id, name: d.name, emoji: d.emoji, description: d.description, version: d.version }; });
-    return json({ group });
+    const templates = BUILTIN_APPS.map((a) => ({ id: a.id, name: a.name, emoji: a.emoji, version: a.version, description: a.description, source: 'builtin' }));
+    return json({ templates, group });
   }
 
   if (rest[0] === 'drafts') {

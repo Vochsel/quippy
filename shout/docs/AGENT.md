@@ -85,6 +85,7 @@ AgentInfo { name, emoji, mode: "off" | "quiet" | "helpful",
 | `DELETE /api/groups/:gid/secrets/:name` | | `{ok}` |
 | `GET /api/groups/:gid/agent/tasks` | | `{tasks: [Task]}` |
 | `DELETE /api/groups/:gid/agent/tasks/:id` | | `{ok}` |
+| `POST /api/groups/:gid/agent/tasks/:id/run` | | `{ok}` — run it now ("Run now" button) |
 | `GET /api/groups/:gid/agent/activity` | | `{activity: [Run]}` newest first |
 
 ```ts
@@ -120,7 +121,7 @@ book, buy) on the host named in an approved approval.
   space ("Golf, but for tennis, with a $10 kitty").
 - `GET /api/groups/:gid/spaces/:sid/source` → `{logic, html, version}`: the app's
   code, for transparency and for agents.
-- `GET /api/groups/:gid/apps` → templates plus apps this group has built (reusable).
+- `GET /api/groups/:gid/apps` → `{templates, group}`: templates plus apps this group has built (reusable; `POST …/spaces {copyFrom: spaceId}` copies one).
 
 ## Interface (all clients)
 
@@ -136,7 +137,7 @@ book, buy) on the host named in an approved approval.
 - **Mentions:** typing `@` suggests the agent first, then members.
 - **Agent settings** (from Group info → "✦ <name>"): name + emoji; mode (Off / Quiet /
   Helpful); allowed sites; **Vault** (list of names, "Add a secret" with a secure field;
-  values can never be viewed again); **Scheduled** (tasks with next run, swipe or tap to
+  values can never be viewed again); **Scheduled** (tasks with next run; Run now; swipe or tap to
   cancel); **Activity** (recent runs and their steps); **Memory** (notes the agent keeps).
 - **Builder:** "Start from a template" lists templates; picking one with a description
   remixes it, and picking one with no description creates it as-is.

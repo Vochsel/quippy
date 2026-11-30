@@ -75,6 +75,13 @@ struct SpaceInfoView: View {
                                 Label("Change this app ✦", systemImage: "wand.and.stars").frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.shoutSecondary)
+                            NavigationLink {
+                                AppSourceView(store: store, space: space)
+                            } label: {
+                                Label("View source", systemImage: "chevron.left.forwardslash.chevron.right")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.shoutSecondary)
                         }
                         .card()
                     }

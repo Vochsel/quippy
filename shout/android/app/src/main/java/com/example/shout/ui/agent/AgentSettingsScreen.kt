@@ -247,13 +247,16 @@ fun AgentSettingsScreen(gid: String, onBack: () -> Unit) {
                     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Tokens.accent) }
                 }
                 settings.error?.let { ErrorBanner(it, Modifier.padding(bottom = 12.dp), action = "Retry", onAction = vm::refresh) }
+                if (s?.available == false) {
+                    ErrorBanner("AI isn't set up on this server, so the agent stays off for now.", Modifier.padding(bottom = 12.dp))
+                }
             }
 
             if (s != null) {
                 item(key = "identity") { IdentityCard(s, saving) { n, e -> vm.save(name = n, emoji = e) } }
                 item(key = "mode") { ModeCard(s.mode, enabled = !saving) { vm.save(mode = it) } }
                 item(key = "sites") {
-                    SitesCard(s.allowedHosts, enabled = !saving, onChange = { vm.save(hosts = it) })
+                    SitesCard(s.allowedHosts, enabled = !saving, hasComputer = s.computer, onChange = { vm.save(hosts = it) })
                 }
             }
 
@@ -461,7 +464,7 @@ fun normalizeHost(input: String): String? {
 }
 
 @Composable
-private fun SitesCard(hosts: List<String>, enabled: Boolean, onChange: (List<String>) -> Unit) {
+private fun SitesCard(hosts: List<String>, enabled: Boolean, hasComputer: Boolean, onChange: (List<String>) -> Unit) {
     var draft by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     fun add() {
@@ -480,6 +483,10 @@ private fun SitesCard(hosts: List<String>, enabled: Boolean, onChange: (List<Str
                 else "It only browses these. It only books, buys or submits after someone approves it.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (!hasComputer) {
+                Text("This server has no browser for it yet, so these apply once one is added.",
+                    style = MaterialTheme.typography.bodySmall.copy(color = Tokens.accent), modifier = Modifier.padding(top = 4.dp))
+            }
             hosts.forEach { h ->
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("🌐", fontSize = 15.sp)
@@ -517,7 +524,7 @@ private fun SecretRow(s: SecretInfo, live: GroupLive, onDelete: () -> Unit) {
             Text(s.name, style = MaterialTheme.typography.titleSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = Tokens.text)
             if (s.description.isNotBlank()) Text(s.description, style = MaterialTheme.typography.bodySmall.copy(color = Tokens.text))
             val meta = listOfNotNull(
-                s.createdBy?.let { live.nameOf(it) ?: it }?.let { "added by $it" },
+                live.displayName(s.createdBy)?.let { "added by $it" },
                 s.createdAt.takeIf { it > 0 }?.let { Time.dayLabel(it) },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall)
@@ -627,7 +634,7 @@ private fun TaskRow(t: AgentTask, live: GroupLive, onCancel: () -> Unit) {
             val now = System.currentTimeMillis()
             val next = t.next?.let { if (it > now) "Next: ${Time.due(it, now)}" else "Running soon" }
             val last = t.lastRun?.let { "last ran ${Time.ago(it, now)}${if (now - it >= 60_000) " ago" else ""}" }
-            val by = t.createdBy?.let { live.nameOf(it) }?.let { "set by $it" }
+            val by = live.displayName(t.createdBy)?.let { "set by $it" }
             val meta = listOfNotNull(next, last, by).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall.copy(color = Tokens.muted, fontSize = 12.sp))
         }
@@ -658,7 +665,7 @@ private fun RunCard(run: AgentRun, live: GroupLive) {
                 Column(Modifier.weight(1f)) {
                     Text(run.summary.ifBlank { "Run" }, style = MaterialTheme.typography.bodyMedium, color = Tokens.text)
                     val where = run.spaceId?.let { live.space(it) }?.let { "${it.emoji} ${it.name}" }
-                    val by = run.by?.let { live.nameOf(it) ?: it.takeIf { b -> b != "system" } }
+                    val by = live.displayName(run.by)
                     val meta = listOfNotNull(
                         triggerLabel(run.trigger), by, where,
                         run.at.takeIf { it > 0 }?.let { Time.ago(it) },

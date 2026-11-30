@@ -211,7 +211,7 @@ fun MessageList(
                     is DayRow -> DaySeparator(row.label)
                     is EventRow -> EventCapsule(row.msg, onEventTap)
                     is AiRow -> Column {
-                        SharedAiRow(row.msg, memberById, onLongPress = { toggle(row.key) })
+                        SharedAiRow(row.msg, memberById, agent?.name?.ifBlank { null } ?: "Shout", onLongPress = { toggle(row.key) })
                         reactions(row.msg, false)
                     }
                     is AgentRow -> Column {
@@ -271,8 +271,8 @@ fun MessageList(
                 }
             }
             val url = m?.card?.image?.takeIf { it.isNotBlank() }?.let { api.resolveImage(it) }
-            if (url == null) viewing = null
-            else ImageViewerDialog(url, title = m.card?.title, onDismiss = { viewing = null })
+            if (url != null) ImageViewerDialog(url, title = m.card?.title, onDismiss = { viewing = null })
+            else LaunchedEffect(id) { viewing = null } // the message (or its image) went away
         }
 
         val showJump by remember { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
@@ -325,7 +325,7 @@ private fun EventCapsule(m: Message, onTap: ((Message) -> Unit)?) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SharedAiRow(m: Message, members: Map<String, Member>, onLongPress: () -> Unit) {
+private fun SharedAiRow(m: Message, members: Map<String, Member>, agentName: String, onLongPress: () -> Unit) {
     val by = m.sharedBy?.let { members[it]?.name ?: it } ?: "someone"
     val shape = Radius.bubble
     val view = LocalView.current
@@ -341,7 +341,7 @@ private fun SharedAiRow(m: Message, members: Map<String, Member>, onLongPress: (
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Column {
-                Text("✦ Shout", style = MaterialTheme.typography.labelMedium, color = Tokens.accent, fontWeight = FontWeight.Bold)
+                Text("✦ $agentName", style = MaterialTheme.typography.labelMedium, color = Tokens.accent, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Text(m.text, style = MaterialTheme.typography.bodyMedium, color = Tokens.text)
             }

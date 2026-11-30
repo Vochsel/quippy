@@ -139,7 +139,7 @@ export async function startServer({ port = 8787, host = '0.0.0.0', dataDir, env 
   const engines = new Map();
   const timers = new Map();
   const media = mediaStore(join(dir, 'media'), config.maxUploadBytes);
-  const computer = config.computer.enabled ? playwrightComputer({ log }) : null;
+  const computer = config.computer.enabled ? playwrightComputer({ log, hostMap: config.computer.hostMap }) : null;
   function engineFor(gid) {
     let e = engines.get(gid);
     if (e) return e;

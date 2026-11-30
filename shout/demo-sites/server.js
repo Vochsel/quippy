@@ -127,7 +127,7 @@ function shirt(hex) {
 function shop(req, url, body) {
   const nav = '<a href="/threads">Men</a><a href="/threads">Women</a><a href="/threads/search?q=polo">Polos</a>';
   const p = url.pathname;
-  const card = (x) => `<div class="prod">${shirt(x.hex)}<h3><a href="/threads/p/${x.id}">${esc(x.name)}</a></h3><div class="muted">${esc(x.colour)} · S–XXL</div>
+  const card = (x) => `<div class="prod">${shirt(x.hex)}<h3><a href="/threads/p/${x.id}">${esc(x.name)} – ${esc(x.colour)}</a></h3><div class="muted">${esc(x.colour)} · S–XXL</div>
 <div class="price ${sale && x.salePrice ? 'sale' : ''}">$${priceOf(x)}${sale && x.salePrice ? `<span class="was">$${x.price}</span>` : ''}</div></div>`;
   if (p === '/threads' || p === '/threads/') {
     return page('Fairway Threads', '🧢 Fairway Threads', { nav, main: `<h1>Golf clothing that looks good at the 19th</h1>
@@ -162,6 +162,10 @@ export function startDemoSites({ port = 8791, host = '0.0.0.0' } = {}) {
     let body = '';
     for await (const c of req) body += c;
     const url = new URL(req.url, `http://${req.headers.host}`);
+    // Each demo site also answers at its own host name (moorepark.demo, fairwaythreads.demo).
+    const host = (req.headers.host || '').split(':')[0];
+    const prefix = host.startsWith('moorepark') ? '/moorepark' : host.startsWith('fairwaythreads') ? '/threads' : '';
+    if (prefix && !url.pathname.startsWith(prefix)) url.pathname = prefix + (url.pathname === '/' ? '' : url.pathname);
     let out = golf(req, url, body) || shop(req, url, body);
     if (url.pathname === '/') out = page('Demo sites', 'Demo sites', { main: '<h1>Demo sites for the Shout agent</h1><ul><li><a href="/moorepark">⛳ Moore Park Golf: tee times</a></li><li><a href="/threads">🧢 Fairway Threads: golf clothing</a></li></ul>' }, '#444');
     if (!out) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('Not found'); }

@@ -122,6 +122,7 @@ fun Composer(
     onFocus: (() -> Unit)? = null,
     mentions: List<MentionCandidate> = emptyList(),
     onMentionsShown: () -> Unit = {},
+    agentName: String = "Shout",
 ) {
     val view = LocalView.current
     // Local TextFieldValue so we own the cursor: external changes (sent, command picked) put it at the
@@ -185,7 +186,7 @@ fun Composer(
                         Box(Modifier.weight(1f).padding(vertical = 11.dp)) {
                             if (text.isEmpty()) {
                                 Text(
-                                    if (askMode) "Ask Shout privately…" else placeholder,
+                                    if (askMode) "Ask $agentName privately…" else placeholder,
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = if (askMode) Tokens.accent.copy(alpha = 0.7f) else Tokens.muted,
                                     maxLines = 1,
@@ -362,6 +363,7 @@ fun WhisperCard(
     onShare: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    agentName: String = "Shout",
 ) {
     Surface(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -391,7 +393,7 @@ fun WhisperCard(
                     is WhisperUi.Thinking -> {
                         Shimmer()
                         Spacer(Modifier.height(8.dp))
-                        Text("Shout is thinking…", style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
+                        Text("$agentName is thinking…", style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
                     }
                     is WhisperUi.Failed -> {
                         Text(state.error, color = Tokens.bad, style = MaterialTheme.typography.bodyMedium)

@@ -150,7 +150,7 @@ fun MessageCard(
             )
             card.status?.takeIf { it.isNotBlank() }?.let {
                 Spacer(Modifier.width(8.dp))
-                StatusPill(it, nameOf(card.by) ?: card.by)
+                StatusPill(it, nameOf(card.by))
             }
         }
         if (card.lines.isNotEmpty()) {

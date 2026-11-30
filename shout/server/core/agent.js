@@ -68,11 +68,12 @@ export class GroupAgent {
     return { name: s.name, emoji: s.emoji, mode: s.mode, allowedHosts: s.allowedHosts, memory: s.memory, available: this.available, computer: !!this.computer };
   }
 
-  update({ name, emoji, mode, allowedHosts }) {
+  update({ name, emoji, mode, allowedHosts, memory }) {
     const s = this.settings();
     if (name !== undefined) s.name = cleanText(name, 24).replace(/[^\p{L}\p{N} _-]/gu, '') || s.name;
     if (emoji !== undefined) s.emoji = cleanText(emoji, 8) || s.emoji;
     if (mode !== undefined && ['off', 'quiet', 'helpful'].includes(mode)) s.mode = mode;
+    if (Array.isArray(memory)) s.memory = memory.map((m) => cleanText(m, 160)).filter(Boolean).slice(0, 40);
     if (Array.isArray(allowedHosts)) s.allowedHosts = allowedHosts.map((h) => String(h).trim().toLowerCase()).filter((h) => /^[a-z0-9.-]+(:\d+)?$/.test(h)).slice(0, 30);
     this.engine.saveMeta();
     this.#broadcastInfo();
@@ -130,6 +131,16 @@ export class GroupAgent {
   #scheduleTask(task) {
     task.next = nextRun(task.schedule, this.meta.group.tz);
     if (task.next) this.engine.scheduleJob({ key: `agent:task:${task.id}`, spaceId: task.spaceId, at: task.next, action: '__agent_task', params: { taskId: task.id } });
+  }
+
+  // "Run now" from the agent settings: same as the schedule firing, without moving it.
+  runTaskNow(taskId) {
+    const task = (this.meta.agentTasks || []).find((t) => t.id === taskId);
+    if (!task) throw new HttpError('No such task', 404);
+    const user = this.engine.member(task.createdBy) || this.meta.members[0];
+    task.lastRun = Date.now();
+    this.engine.saveMeta();
+    this.#enqueue(task.spaceId, () => this.turn({ spaceId: task.spaceId, user, trigger: 'task', text: `Scheduled task (set up by ${user.name}, run now by request): ${task.prompt}` }));
   }
 
   runTask(taskId) {
@@ -212,18 +223,20 @@ export class GroupAgent {
     const lines = recent.map((m) => `[${m.id}] ${this.#author(m)}: ${m.text || (m.media ? `[${m.media.type}]` : '')}`).join('\n');
     const system = [
       `You are ${s.name}, an AI agent living in the friend group chat "${this.meta.group.name}" (space "${space.name}"). You are not being addressed directly.`,
-      'Decide whether to react to a message with one emoji and whether to offer help. Usually do neither. Be a good mate, not a bot.',
+      'Decide whether to react to the latest message with one emoji and whether to offer help. Be a good mate, not a bot: react now and then, offer when it would genuinely save the group effort.',
+      s.memory.length ? `What you know about this group:\n${s.memory.map((m) => `- ${m}`).join('\n')}` : '',
       canReact ? `React only when something is genuinely funny, exciting, an achievement, or plans are firming up. Allowed emoji: ${REACTIONS.join(' ')}.` : 'Do not react this time.',
-      canOffer ? `Offer only when people are planning something you can actually do: book tee times or tables (you have a web browser), find clothes or gear, organise rounds/rotations/polls with the group's apps, set reminders or recurring checks, or build a small app for the group. Never offer twice for the same thing. Earlier offers: ${st.offers.slice(-3).join(' | ') || 'none'}.` : 'Do not offer this time.',
+      canOffer ? `Offer when people are planning something you can actually do for them: booking tee times or tables (you have a web browser and the group's details), finding clothes or gear, organising rounds/rotations with the group's apps, reminders or recurring checks, or building a small app. If someone floats a plan (e.g. "golf Saturday?") and others are keen, offer to book or organise it. Never offer twice for the same thing. Earlier offers: ${st.offers.slice(-3).join(' | ') || 'none'}.` : 'Do not offer this time.',
       'Reply with JSON: {"react": {"message_id": "...", "emoji": "..."} or null, "offer": {"text": "one short friendly sentence ending with a question", "button": "2-4 words", "task": "the full instruction you would carry out if they tap the button, with the details from the chat"} or null}',
     ].join('\n');
     let out;
     try {
-      out = await this.llm.json({ system, user: lines, maxTokens: 400, model: this.llm.cfg.fastModel });
+      out = await this.llm.json({ system, user: lines, maxTokens: 1500, model: this.llm.cfg.fastModel });
     } catch (e) {
       this.log.warn?.(`ambient: ${e.message}`);
       return;
     }
+    this.log.info?.(`agent ambient [${space.name}]: ${JSON.stringify(out).slice(0, 300)}`);
     if (canReact && out?.react?.message_id && REACTIONS.includes(out.react.emoji)) {
       const m = recent.find((x) => x.id === out.react.message_id && x.userId);
       if (m) {
@@ -484,7 +497,9 @@ export class GroupAgent {
       this.#setBusy(ctx.spaceId, `${a.mode === 'act' ? 'working on' : 'browsing'} ${host}…`);
       const lines = [];
       const secretInfo = this.listSecrets();
-      const result = await runComputer({
+      let result;
+      try {
+      result = await runComputer({
         llm: this.llm, driver: this.computer, goal: a.goal, startUrl: a.start_url, mode: a.mode, actHost, plan,
         secrets: await this.#openSecrets(), secretInfo, allowPrivateHosts: this.allowPrivateHosts, log: this.log,
         onStep: async ({ line, screenshot }) => {
@@ -494,6 +509,12 @@ export class GroupAgent {
           e.patchMessage(ctx.spaceId, card.id, { card: { type: 'computer', title: `${a.mode === 'act' ? 'Booking on' : 'Browsing'} ${host}`, lines: lines.slice(-6), status: 'running', site: host, ...(image ? { image } : {}) } }, { quiet: true });
         },
       });
+      } catch (err) {
+        this.log.warn?.(`computer failed: ${err.message}`);
+        result = { ok: false, result: `The browser hit a problem: ${err.message.split('\n')[0].slice(0, 140)}`, url: '', usedSecrets: [] };
+        lines.push('The browser hit a problem');
+        if (a.mode === 'act' && this.meta.approvals?.[a.approval_id]) { this.meta.approvals[a.approval_id].used = false; e.saveMeta(); }
+      }
       const last = e.findMessage(ctx.spaceId, card.id);
       e.patchMessage(ctx.spaceId, card.id, { card: { ...last.card, status: result.ok ? 'done' : 'failed', lines: lines.slice(-6) } });
       for (const n of result.usedSecrets || []) step('vault', `used ${n} on ${host}`);

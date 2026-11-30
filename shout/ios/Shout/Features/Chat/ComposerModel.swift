@@ -39,6 +39,8 @@ final class ComposerModel {
 
     var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     var showCommands: Bool { !askMode && text.hasPrefix("/") && !text.contains("\n") }
+    /// The `@name` being typed (AGENT.md mentions), or nil.
+    var mentionQuery: String? { askMode || showCommands ? nil : Mentions.activeQuery(in: text) }
     var commandQuery: String { String(text.dropFirst()).trimmingCharacters(in: .whitespaces).lowercased() }
 
     func cancelUpload() {

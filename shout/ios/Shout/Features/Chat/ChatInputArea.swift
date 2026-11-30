@@ -31,6 +31,7 @@ struct ChatInputArea: View {
                     state: whisper,
                     toolTitle: toolTitle(for:),
                     spaceLabel: actionSpaceLabel(for:),
+                    agentName: store.agentName,
                     onShare: share,
                     onDismiss: { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { composer.whisper = nil } }
                 )
@@ -45,6 +46,14 @@ struct ChatInputArea: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
+            if let candidates = mentionCandidates {
+                MentionPicker(candidates: candidates) { candidate in
+                    Haptics.selection()
+                    composer.text = Mentions.insert(candidate.name, into: composer.text)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             if showChips, !chipTools.isEmpty, !composer.askMode {
                 ActionChipsRow(tools: chipTools) { tool in run(tool, in: space.id) }
             }
@@ -53,7 +62,7 @@ struct ChatInputArea: View {
                 UploadBar(label: composer.uploadLabel, progress: progress) { composer.cancelUpload() }
             }
 
-            ComposerBar(composer: composer, onSend: send, onFocus: onNeedsRoom, onTyping: {
+            ComposerBar(composer: composer, agentName: store.agentName, onSend: send, onFocus: onNeedsRoom, onTyping: {
                 store.userIsTyping(in: space.id)
             })
         }
@@ -63,6 +72,7 @@ struct ChatInputArea: View {
         .background(Theme.bg)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: composer.showCommands)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: composer.whisper?.id)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: mentionCandidates?.map(\.id))
         .photosPicker(isPresented: $composer.pickerShown, selection: $composer.pickedItem,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: composer.pickedItem) { _, item in
@@ -71,10 +81,20 @@ struct ChatInputArea: View {
         .onChange(of: composer.showCommands) { _, showing in
             if showing { onNeedsRoom() }
         }
+        .onChange(of: mentionCandidates != nil) { _, showing in
+            if showing { onNeedsRoom() }
+        }
         .sheet(item: $composer.formTarget) { target in
             ActionFormView(store: store, spaceId: target.spaceId, tool: target.tool)
                 .environment(app)
         }
+    }
+
+    /// `@` suggestions for what's being typed: the agent first, then members.
+    private var mentionCandidates: [MentionCandidate]? {
+        guard let query = composer.mentionQuery else { return nil }
+        let candidates = store.mentionCandidates(query)
+        return candidates.isEmpty ? nil : candidates
     }
 
     // MARK: Actions
@@ -208,6 +228,7 @@ struct ChatInputArea: View {
 /// `＋`, text field, `✦` toggle, send. With ✦ on the field tints and send becomes **Ask**.
 struct ComposerBar: View {
     @Bindable var composer: ComposerModel
+    var agentName = "Shout"
     var onSend: () -> Void
     var onFocus: () -> Void
     var onTyping: () -> Void
@@ -230,7 +251,7 @@ struct ComposerBar: View {
             .accessibilityLabel("Add photo or video")
 
             HStack(alignment: .bottom, spacing: 4) {
-                TextField(composer.askMode ? "Ask Shout privately…" : "Message", text: $composer.text, axis: .vertical)
+                TextField(composer.askMode ? "Ask \(agentName) privately…" : "Message", text: $composer.text, axis: .vertical)
                     .font(Theme.Fonts.body)
                     .lineLimit(1...5)
                     .focused($focused)
@@ -250,7 +271,7 @@ struct ComposerBar: View {
                 }
                 .padding(.trailing, 4)
                 .padding(.bottom, 4)
-                .accessibilityLabel(composer.askMode ? "Private ask on" : "Ask Shout privately")
+                .accessibilityLabel(composer.askMode ? "Private ask on" : "Ask \(agentName) privately")
             }
             .background(composer.askMode ? Theme.accent.opacity(0.08) : Theme.surface,
                         in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -397,6 +418,54 @@ struct CommandPicker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// `@` suggestions above the composer: the agent first (✦ avatar), then members.
+struct MentionPicker: View {
+    let candidates: [MentionCandidate]
+    var onPick: (MentionCandidate) -> Void
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(candidates) { candidate in
+                    Button { onPick(candidate) } label: {
+                        HStack(spacing: Theme.Spacing.m) {
+                            switch candidate.kind {
+                            case .agent:
+                                AgentAvatar(emoji: candidate.emoji, size: 30)
+                            case .member:
+                                Avatar(name: candidate.name, color: candidate.color, url: candidate.avatarUrl, size: 30)
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(candidate.name)
+                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(candidate.kind == .agent ? Theme.accent : Theme.text)
+                                if candidate.kind == .agent {
+                                    Text("The group's agent: it answers when you @mention it")
+                                        .font(Theme.Fonts.caption)
+                                        .foregroundStyle(Theme.muted)
+                                        .lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, Theme.Spacing.l)
+                        .padding(.vertical, 7)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mention \(candidate.name)")
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .frame(maxHeight: 230)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
     }
 }
 

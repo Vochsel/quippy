@@ -101,7 +101,11 @@ class Live {
     });
   }
   space(id) { return this.snap?.spaces.find((s) => s.id === id); }
-  member(id) { return this.snap?.members.find((m) => m.id === id) || { id, name: 'Someone', color: '#9A8F84' }; }
+  member(id) {
+    if (id === 'agent') return { id, name: this.snap?.agent?.name || 'Shout', color: '#FF5A1F' };
+    return this.snap?.members.find((m) => m.id === id) || { id, name: 'Someone', color: '#9A8F84' };
+  }
+  agentName() { return this.snap?.agent?.name || 'Shout'; }
   lounge() { return this.snap?.spaces.find((s) => s.kind === 'lounge'); }
   onMsg(m) {
     switch (m.t) {
@@ -116,8 +120,8 @@ class Live {
         return mountRoute();
       case 'message': {
         const list = this.messages[m.message.spaceId] ||= [];
-        if (!list.some((x) => x.id === m.message.id)) list.push(m.message);
-        delete this.typing[m.message.spaceId];
+        const i = list.findIndex((x) => x.id === m.message.id);
+        if (i >= 0) list[i] = m.message; else { list.push(m.message); delete this.typing[m.message.spaceId]; }
         return refresh();
       }
       case 'state': {
@@ -135,6 +139,7 @@ class Live {
         return mountRoute();
       }
       case 'members': this.snap.members = m.members; return refresh();
+      case 'agent': this.snap.agent = m.agent; return refresh();
       case 'presence': this.snap.online = m.online; return refresh();
       case 'group': this.snap.group = m.group; return refresh();
       case 'typing':
@@ -392,7 +397,8 @@ function refresh(scrollBottom = false) {
     const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
     box.replaceChildren(...messageViews(sid));
     const t = L.typing[sid];
-    box.append(h('div', { class: 'typing' }, t && Date.now() - t.at < 4000 ? `${L.member(t.userId).name} is typing…` : ''));
+    const busy = L.snap.agent?.busy;
+    box.append(h('div', { class: 'typing' }, busy && busy.spaceId === sid ? h('span', { class: 'agent-busy' }, `✦ ${L.agentName()} is ${busy.text}`) : t && Date.now() - t.at < 4000 ? `${L.member(t.userId).name} is typing…` : ''));
     if (scrollBottom || atBottom) requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
     const list = L.messages[sid] || [];
     if (list.length) {
@@ -420,6 +426,10 @@ function messageViews(sid) {
       out.push(h('div', { class: `event ${m.ref ? 'tap' : ''}`, onclick: m.ref ? () => go(`#/g/${L.gid}/s/${m.ref}`) : null }, m.text));
       run = null; continue;
     }
+    if (m.kind === 'agent') {
+      out.push(agentRow(m, sid));
+      run = null; continue;
+    }
     if (m.kind === 'ai') {
       out.push(h('div', { class: 'ai' }, h('div', {}, h('div', { class: 'lab' }, '✦ Shout'), h('div', { style: 'white-space:pre-wrap' }, m.text), h('div', { class: 'small muted', style: 'margin-top:4px' }, `shared by ${L.member(m.sharedBy).name}`))));
       run = null; continue;
@@ -428,15 +438,70 @@ function messageViews(sid) {
     const body = m.kind === 'media'
       ? h('div', { class: 'bubble media' }, m.media.type === 'video' ? h('video', { src: m.media.url, controls: true, playsinline: true, preload: 'metadata' }) : h('img', { src: m.media.url, alt: '', loading: 'lazy' }), m.text ? h('div', { style: 'padding:6px 9px 4px' }, m.text) : null)
       : h('div', { class: 'bubble' }, m.text);
+    body.addEventListener('contextmenu', (e) => { e.preventDefault(); reactionPicker(sid, m.id); });
+    attachLongPress(body, () => reactionPicker(sid, m.id));
+    const reacts = reactionsView(sid, m);
     if (run && run.userId === m.userId && m.createdAt - run.at < 5 * 60000) {
-      run.col.append(body); run.at = m.createdAt; continue;
+      run.col.append(body); if (reacts) run.col.append(reacts); run.at = m.createdAt; continue;
     }
     const member = L.member(m.userId);
-    const col = h('div', { class: 'col' }, !mine ? h('div', { class: 'who', style: `color:${member.color}` }, member.name) : null, body);
+    const col = h('div', { class: 'col' }, !mine ? h('div', { class: 'who', style: `color:${member.color}` }, member.name) : null, body, reacts);
     out.push(h('div', { class: `run ${mine ? 'mine' : ''}` }, !mine ? avatar(member, 'sm') : null, col));
     run = { userId: m.userId, at: m.createdAt, col };
   }
   return out;
+}
+
+const REACTION_SET = ['👍', '❤️', '😂', '🔥', '⛳', '👏', '🎉'];
+
+function reactionsView(sid, m) {
+  const entries = Object.entries(m.reactions || {}).filter(([, ids]) => ids.length);
+  if (!entries.length) return null;
+  const me = S.live.snap.me.id;
+  return h('div', { class: 'reacts' }, entries.map(([emoji, ids]) => h('button', {
+    class: `react ${ids.includes(me) ? 'mine' : ''}`, title: ids.map((id) => S.live.member(id).name).join(', '),
+    onclick: () => S.live.call({ t: 'react', spaceId: sid, messageId: m.id, emoji }).catch((e) => toast(e.message)),
+  }, `${emoji} ${ids.length}`)));
+}
+
+function reactionPicker(sid, mid) {
+  openModal('React', h('div', { class: 'picker' }, REACTION_SET.map((e) => h('button', { onclick: () => { closeModal(); S.live.call({ t: 'react', spaceId: sid, messageId: mid, emoji: e }).catch((err) => toast(err.message)); } }, e))));
+}
+
+function attachLongPress(el, fn) {
+  let t = null;
+  el.addEventListener('touchstart', () => { t = setTimeout(fn, 520); }, { passive: true });
+  ['touchend', 'touchmove', 'touchcancel'].forEach((ev) => el.addEventListener(ev, () => clearTimeout(t), { passive: true }));
+}
+
+const STATUS = { pending: 'Waiting', approved: 'Approved', declined: 'Declined', expired: 'Expired', running: 'Working', done: 'Done', failed: 'Failed' };
+
+function agentRow(m, sid) {
+  const L = S.live;
+  const card = m.card;
+  const inner = h('div', { class: 'agent-bubble' });
+  if (m.text) inner.append(h('div', { class: 'agent-text' }, m.text));
+  if (card) {
+    const by = card.by ? ` by ${L.member(card.by).name}` : '';
+    inner.append(h('div', { class: `card-in ${card.type}` },
+      h('div', { class: 'row between' }, h('div', { class: 'card-title' }, card.type === 'computer' ? `🖥️ ${card.title}` : card.title),
+        card.status ? h('span', { class: `pill st-${card.status}` }, card.status === 'running' ? h('span', { class: 'spin' }) : null, `${STATUS[card.status] || card.status}${['approved', 'declined', 'done'].includes(card.status) ? by : ''}`) : null),
+      card.site && card.type === 'approval' ? h('div', { class: 'card-site' }, `🔒 Will act on ${card.site}`) : null,
+      (card.lines || []).length ? h('div', { class: 'card-lines' }, card.lines.map((l) => h('div', {}, l))) : null,
+      card.image ? h('img', { class: 'card-img', src: card.image, alt: 'Screenshot', onclick: () => openModal(card.title, h('img', { src: card.image, style: 'width:100%;border-radius:14px' })) }) : null));
+  }
+  const active = !card || !card.status || card.status === 'pending';
+  if (m.buttons?.length) {
+    inner.append(h('div', { class: 'agent-buttons' }, m.buttons.map((b) => h('button', {
+      class: `btn small ${b.style === 'primary' ? '' : 'ghost'}`, disabled: !active,
+      onclick: async (e) => { e.currentTarget.disabled = true; try { await L.call({ t: 'press', spaceId: sid, messageId: m.id, buttonId: b.id }); } catch (err) { toast(err.message); e.currentTarget.disabled = false; } },
+    }, b.label))));
+  }
+  inner.addEventListener('contextmenu', (e) => { e.preventDefault(); reactionPicker(sid, m.id); });
+  attachLongPress(inner, () => reactionPicker(sid, m.id));
+  const a = L.snap.agent || { name: 'Shout', emoji: '✦' };
+  return h('div', { class: 'run agent-run' }, h('div', { class: 'av sm agent-av' }, a.emoji || '✦'),
+    h('div', { class: 'col' }, h('div', { class: 'who agent-who' }, a.name), inner, reactionsView(sid, m)));
 }
 
 async function loadOlder(sid) {
@@ -488,7 +553,10 @@ function composerView(sid) {
   let typingAt = 0;
   ta.addEventListener('input', () => {
     S.ui.drafts[sid] = ta.value; autosize();
-    if (ta.value.startsWith('/')) showSlash(sid, ta.value.slice(1), wrap, ta); else hideSlash();
+    const at = ta.value.slice(0, ta.selectionStart).match(/(^|\s)@(\w*)$/);
+    if (ta.value.startsWith('/')) showSlash(sid, ta.value.slice(1), wrap, ta);
+    else if (at) showMentions(sid, at[2], wrap, ta);
+    else hideSlash();
     if (Date.now() - typingAt > 2500 && ta.value && !asking()) { typingAt = Date.now(); S.live.ws.readyState === 1 && S.live.ws.send(JSON.stringify({ t: 'typing', spaceId: sid })); }
   });
   ta.addEventListener('keydown', (e) => {
@@ -534,6 +602,22 @@ function showSlash(sid, q, wrap, ta) {
   wrap.append(box);
 }
 function hideSlash() { $('#slash')?.remove(); S.ui.slash = null; }
+
+function showMentions(sid, q, wrap, ta) {
+  hideSlash();
+  const L = S.live;
+  const people = [{ name: L.agentName(), agent: true }, ...L.snap.members.filter((m) => m.id !== L.snap.me.id)]
+    .filter((p) => !q || p.name.toLowerCase().startsWith(q.toLowerCase()));
+  if (!people.length) return;
+  const box = h('div', { class: 'slash', id: 'slash' }, people.map((p) => h('button', { onclick: () => {
+    const pos = ta.selectionStart;
+    const before = ta.value.slice(0, pos).replace(/@(\w*)$/, `@${p.name.replace(/\s+/g, '')} `);
+    ta.value = before + ta.value.slice(pos);
+    S.ui.drafts[sid] = ta.value;
+    hideSlash(); ta.focus();
+  } }, h('div', { class: 'row' }, p.agent ? h('div', { class: 'av sm agent-av' }, L.snap.agent?.emoji || '✦') : avatar(p, 'sm'), h('div', {}, h('div', { style: 'font-weight:700' }, p.name), p.agent ? h('div', { class: 'small muted' }, 'Your group\'s agent: answers in the chat') : null)))));
+  wrap.append(box);
+}
 function slashKey(e) {
   const s = S.ui.slash;
   e.preventDefault();
@@ -662,6 +746,7 @@ function builderSheet(changeSpace = null) {
   const body = h('div');
   const describe = h('textarea', { rows: 4, placeholder: changeSpace ? 'Add a skins game and a wooden spoon for last place' : 'Footy tipping for the boys, $10 a week, ladder and a wooden spoon', maxlength: 2000 });
   const examples = changeSpace ? [] : ['Footy tipping', 'Secret Santa', 'Trip planner + kitty', "Who's driving"];
+  const startFrom = changeSpace ? null : h('select', {}, h('option', { value: '' }, 'Start from scratch'), h('option', { value: 'golf' }, 'Remix ⛳ Golf'), h('option', { value: 'weekly-video' }, 'Remix 🎥 Weekly video'));
   const tpl = (id, e, label) => h('button', { class: 'tpl', onclick: async () => {
     try {
       const r = await api('POST', `/api/groups/${L.gid}/spaces`, id ? { appId: id } : { name: 'New chat', emoji: '💬' });
@@ -679,7 +764,7 @@ function builderSheet(changeSpace = null) {
     const timer = setInterval(() => { if (i < steps.length - 1) { i++; drawSteps(); } }, 9000);
     body.replaceChildren(h('p', { class: 'muted' }, `“${prompt}”`), list, h('p', { class: 'small muted' }, 'This takes a minute or two.'));
     try {
-      const { draft } = await api('POST', `/api/groups/${L.gid}/drafts`, { prompt, spaceId: changeSpace?.id, theme: dark() ? 'dark' : 'light' });
+      const { draft } = await api('POST', `/api/groups/${L.gid}/drafts`, { prompt, spaceId: changeSpace?.id, templateId: startFrom?.value || undefined, theme: dark() ? 'dark' : 'light' });
       clearInterval(timer);
       showDraft(draft);
     } catch (e) {
@@ -709,6 +794,7 @@ function builderSheet(changeSpace = null) {
     changeSpace ? null : h('div', {}, h('div', { class: 'section-h', style: 'margin-top:0' }, 'Start with'),
       h('div', { class: 'templates' }, tpl('golf', '⛳', 'Golf'), tpl('weekly-video', '🎥', 'Weekly video'), tpl(null, '💬', 'Just chat'))),
     h('div', { class: 'section-h' }, changeSpace ? 'What should change?' : 'Or describe it'),
+    startFrom ? h('div', { style: 'margin-bottom:8px' }, startFrom) : null,
     describe,
     examples.length ? h('div', { class: 'chips', style: 'margin-top:8px;flex-wrap:wrap' }, examples.map((x) => h('button', { class: 'chip', onclick: () => { describe.value = x; describe.focus(); } }, x))) : null,
     h('div', { style: 'margin-top:16px' }, h('button', { class: 'btn', onclick: build }, 'Build it ✦')));
@@ -739,8 +825,57 @@ function groupInfoSheet() {
     h('div', { class: 'section-h' }, `${L.snap.members.length} members`),
     h('div', { class: 'card' }, L.snap.members.map((m) => h('div', { class: 'row', style: 'padding:6px 0' }, avatar(m), h('div', { class: 'grow' }, m.name, m.role === 'owner' ? h('span', { class: 'small muted' }, ' · started it') : null),
       online.has(m.id) ? h('span', { class: 'small', style: 'color:var(--good)' }, '● here') : null))),
+    h('button', { class: 'card', style: 'display:block;width:100%;text-align:left;margin-top:14px', onclick: agentSettingsSheet },
+      h('div', { class: 'row' }, h('div', { class: 'av agent-av' }, L.snap.agent?.emoji || '✦'), h('div', { class: 'grow' }, h('div', { style: 'font-weight:800' }, L.agentName()), h('div', { class: 'small muted' }, 'Your group\'s agent: settings, vault, scheduled tasks')), h('span', { class: 'muted' }, '›'))),
     h('div', { class: 'section-h' }, 'Time zone'),
     h('div', { class: 'row' }, tz, h('button', { class: 'btn small', onclick: async () => { try { await api('PATCH', `/api/groups/${L.gid}`, { tz: tz.value.trim() }); toast('Saved'); } catch (e) { toast(e.message); } } }, 'Save'))));
+}
+
+async function agentSettingsSheet() {
+  const L = S.live;
+  const g = L.gid;
+  let settings, secrets, tasks, activity;
+  try {
+    [settings, secrets, tasks, activity] = await Promise.all([
+      api('GET', `/api/groups/${g}/agent`).then((r) => r.agent), api('GET', `/api/groups/${g}/secrets`).then((r) => r.secrets),
+      api('GET', `/api/groups/${g}/agent/tasks`).then((r) => r.tasks), api('GET', `/api/groups/${g}/agent/activity`).then((r) => r.activity),
+    ]);
+  } catch (e) { return toast(e.message); }
+  const name = h('input', { value: settings.name, maxlength: 24 });
+  const emoji = h('input', { value: settings.emoji, maxlength: 4, style: 'width:64px;text-align:center;font-size:22px' });
+  const sites = h('input', { value: settings.allowedHosts.join(', '), placeholder: 'Any site (it can only act on approved ones)' });
+  let mode = settings.mode;
+  const seg = h('div', { class: 'seg' });
+  const drawSeg = () => seg.replaceChildren(...[['off', 'Off'], ['quiet', 'Quiet'], ['helpful', 'Helpful']].map(([v, l]) => h('button', { class: mode === v ? 'on' : '', onclick: () => { mode = v; drawSeg(); } }, l)));
+  drawSeg();
+  const save = async () => {
+    try { await api('PATCH', `/api/groups/${g}/agent`, { name: name.value, emoji: emoji.value, mode, allowedHosts: sites.value.split(',').map((x) => x.trim()).filter(Boolean) }); toast('Saved'); } catch (e) { toast(e.message); }
+  };
+  const sName = h('input', { placeholder: 'moorepark_member', maxlength: 40 });
+  const sDesc = h('input', { placeholder: 'What it is (the agent sees this, never the value)', maxlength: 120 });
+  const sVal = h('input', { type: 'password', placeholder: 'Value (write-only)', autocomplete: 'off' });
+  const fmt = (t) => new Date(t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  openModal(`${settings.emoji} ${settings.name}`, h('div', {},
+    h('p', { class: 'muted', style: 'margin-top:0' }, `Your group's agent. Mention @${settings.name} and it answers in the chat. It uses a browser to look things up, and only books or buys once someone taps Approve.`),
+    h('div', { class: 'row field' }, emoji, name),
+    h('div', { class: 'field' }, h('label', {}, 'How chatty'), seg, h('div', { class: 'small muted', style: 'margin-top:6px' }, 'Quiet: only when mentioned. Helpful: also reacts and sometimes offers to help.')),
+    h('div', { class: 'field' }, h('label', {}, 'Allowed sites'), sites),
+    h('button', { class: 'btn', onclick: save }, 'Save'),
+    h('div', { class: 'section-h' }, '🔒 Vault'),
+    h('p', { class: 'small muted', style: 'margin-top:0' }, 'Logins and member numbers the agent can type into websites. Encrypted; nobody, including the AI, can read them back.'),
+    h('div', { class: 'card' }, secrets.length ? secrets.map((x) => h('div', { class: 'row between', style: 'padding:6px 0' }, h('div', {}, h('div', { style: 'font-weight:700;font-family:ui-monospace,monospace' }, x.name), h('div', { class: 'small muted' }, `${x.description || ''} · added by ${L.member(x.createdBy).name}`)),
+      h('button', { class: 'link small', onclick: async () => { await api('DELETE', `/api/groups/${g}/secrets/${x.name}`); closeModal(); agentSettingsSheet(); } }, 'Remove'))) : h('div', { class: 'muted small' }, 'Nothing stored yet.')),
+    h('div', { class: 'card stack', style: 'margin-top:10px' }, sName, sDesc, sVal, h('button', { class: 'btn small', onclick: async () => {
+      try { await api('POST', `/api/groups/${g}/secrets`, { name: sName.value.trim(), description: sDesc.value.trim(), value: sVal.value }); sVal.value = ''; toast('Stored 🔒'); closeModal(); agentSettingsSheet(); } catch (e) { toast(e.message); }
+    } }, 'Add to vault')),
+    h('div', { class: 'section-h' }, '⏰ Scheduled'),
+    h('div', { class: 'card' }, tasks.length ? tasks.map((t) => h('div', { class: 'row between', style: 'padding:6px 0' }, h('div', { class: 'grow' }, h('div', { style: 'font-weight:600' }, t.prompt), h('div', { class: 'small muted' }, `${t.schedule.every === 'once' ? 'Once' : `Every ${t.schedule.every}`} · next ${fmt(t.next)}`)),
+      h('button', { class: 'link small', onclick: async () => { await api('DELETE', `/api/groups/${g}/agent/tasks/${t.id}`); closeModal(); agentSettingsSheet(); } }, 'Cancel'))) : h('div', { class: 'muted small' }, `Nothing scheduled. Try "@${settings.name} every Thursday at 6pm check tee times".`)),
+    settings.memory.length ? h('div', {}, h('div', { class: 'section-h' }, '🧠 Memory'), h('div', { class: 'card small' }, settings.memory.map((x) => h('div', { style: 'padding:3px 0' }, `• ${x}`)))) : null,
+    h('div', { class: 'section-h' }, 'Activity'),
+    h('div', {}, activity.slice(0, 15).map((r) => h('details', { class: 'card', style: 'margin-bottom:8px' }, h('summary', { style: 'cursor:pointer' }, h('span', { class: 'small muted' }, `${fmt(r.at)} · ${r.trigger} · ${L.member(r.by).name}`), h('div', { style: 'font-weight:600' }, r.summary)),
+      r.steps.map((st) => h('div', { class: 'small', style: `color:${st.ok ? 'var(--text)' : 'var(--bad)'};padding:2px 0` }, `${st.ok ? '✓' : '✕'} ${st.tool}: ${st.detail}`))))),
+  ));
 }
 
 function spaceMenu(sp) {
@@ -750,6 +885,13 @@ function spaceMenu(sp) {
     sp.app ? h('p', { class: 'muted', style: 'margin-top:0' }, `${sp.app.description} · v${sp.app.version}`) : null,
     sp.app ? item('✦  Change this app', () => { closeModal(); builderSheet(sp); }) : null,
     sp.app ? item('↗  Open the page in a new tab', async () => { const v = await api('POST', `/api/groups/${L.gid}/spaces/${sp.id}/view`, { theme: dark() ? 'dark' : 'light' }); window.open(v.url, '_blank'); }) : null,
+    sp.app ? item('</>  View source', async () => {
+      try {
+        const src = await api('GET', `/api/groups/${L.gid}/spaces/${sp.id}/source`);
+        openModal(`${sp.name} source (v${src.version})`, h('div', {}, h('p', { class: 'small muted', style: 'margin-top:0' }, 'This app is plain code anyone in the group can change with "Change this app ✦".'),
+          h('div', { class: 'section-h' }, 'logic.js · state & actions'), h('pre', { class: 'cmd code-view' }, src.logic), h('div', { class: 'section-h' }, 'view.html · the pinned page'), h('pre', { class: 'cmd code-view' }, src.html)));
+      } catch (e) { toast(e.message); }
+    }) : null,
     item('🤖  Use with an agent', () => agentSheet(sp)),
     item('✏️  Rename', async () => { const n = prompt('New name', sp.name); if (n) { try { await api('PATCH', `/api/groups/${L.gid}/spaces/${sp.id}`, { name: n }); closeModal(); } catch (e) { toast(e.message); } } }),
     item('🔕  Mute notifications', async () => { await api('POST', `/api/groups/${L.gid}/spaces/${sp.id}/mute`, { muted: true }); toast('Muted'); closeModal(); })));

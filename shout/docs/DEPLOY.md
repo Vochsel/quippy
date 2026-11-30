@@ -49,6 +49,39 @@ For a custom domain add a `routes` entry in `wrangler.toml` and set `PUBLIC_URL`
 - Or point `LLM_BASE_URL` + `LLM_API_KEY` + `LLM_MODEL` at any OpenAI-compatible server.
 - Without a key everything else works; whispers say AI is off and building is disabled.
 
+### The group agent and its computer
+
+Every group gets an agent (docs/AGENT.md) whenever an AI key is configured. Models:
+`LLM_MODEL` (agent turns, default Sonnet 5.5), `LLM_FAST_MODEL` (reactions and offers,
+default Haiku 5.5), `LLM_COMPUTER_MODEL` (drives the browser; defaults to `LLM_MODEL`),
+`LLM_SMART_MODEL` (app building, default Fable 5.2).
+
+**The computer** is a headless browser:
+- **Cloudflare:** Browser Rendering, via the `[browser]` binding in `wrangler.toml` (needs
+  `nodejs_compat`, which is set). Enable Browser Rendering on your account; it is billed per
+  browser-hour. This path has not been run against the live service yet; if browsing fails,
+  check `npx wrangler tail` for `computer failed:`.
+- **Node:** Playwright (`npm i playwright && npx playwright install chromium`).
+- `SHOUT_COMPUTER=off` disables it. The agent then says it has no browser.
+
+**Safety, enforced in code rather than by the prompt:** in research mode every non-GET
+request is blocked at the network layer. Act mode needs an approval a member tapped, works
+only on that approval's host, and each approval can be used once and expires after 24 h.
+Private addresses (localhost, 10.x, 192.168.x, 169.254.x …) are blocked by host name; on
+Node, also run the server where the browser can't reach anything sensitive. Vault secrets
+are AES-GCM encrypted with a key derived from `SHOUT_SECRET`. They're typed by placeholder
+inside the browser and redacted from everything the model sees.
+
+**Demo sites** (for showing the agent without touching a real business):
+
+```bash
+sudo DEMO_PORT=80 node shout/demo-sites/server.js
+SHOUT_COMPUTER_HOST_MAP=moorepark.demo=127.0.0.1,fairwaythreads.demo=127.0.0.1 npm run dev
+```
+
+Then tell the agent where to book: `@Shout remember: tee times are at http://moorepark.demo`
+(or set its memory in Group info → ✦ Shout).
+
 ### Push notifications
 
 **iOS (APNs):** Apple Developer → Keys → new key with Apple Push Notifications → download the `.p8`.

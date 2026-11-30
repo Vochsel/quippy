@@ -128,7 +128,7 @@ fun ChatTranscript(
     val messages = live.messages[vm.sid].orEmpty()
     val meId = live.me?.id
     val rows = remember(messages, pending, meId) { buildRows(messages, pending, meId) }
-    val typing = live.typing[vm.sid].orEmpty().keys.filter { it != meId }.map { id -> live.member(id)?.name ?: "Someone" }
+    val typing = live.typing[vm.sid].orEmpty().keys.filter { it != meId }.map { id -> live.nameOf(id) ?: "Someone" }
     val space = live.space(vm.sid)
     MessageList(
         rows = rows,
@@ -152,7 +152,7 @@ fun ChatTranscript(
         agent = live.agent,
         busyLine = agentBusyText(live.agent, vm.sid),
         pressing = pressing,
-        nameOf = live::nameOf,
+        nameOf = live::displayName,
         onReact = if (meId != null) vm::react else null,
         onPress = vm::press,
     )
@@ -181,6 +181,7 @@ fun ChatBottom(
         if (uri != null) vm.sendMedia(ctx, uri)
     }
     val showPicker = !askMode && text.startsWith("/")
+    val agentName = live.agent?.name?.ifBlank { null } ?: "Shout"
 
     LaunchedEffect(whisper != null, showPicker) {
         if (whisper != null || showPicker) onNeedsRoom()
@@ -199,6 +200,7 @@ fun ChatBottom(
                     nameOf = { id -> live.member(id)?.name },
                     onShare = vm::shareWhisper,
                     onDismiss = vm::dismissWhisper,
+                    agentName = agentName,
                 )
             }
         }
@@ -235,6 +237,7 @@ fun ChatBottom(
             onFocus = onComposerFocus,
             mentions = mentionCandidates(live),
             onMentionsShown = onNeedsRoom,
+            agentName = agentName,
         )
     }
 }

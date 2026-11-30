@@ -96,6 +96,7 @@ export async function runComputer({ llm, driver, goal, startUrl, mode = 'researc
   const session = await driver.open({ mode, actHost, allowPrivateHosts });
   const history = [];
   const usedSecrets = new Set();
+  const visits = new Map();
   const step = async (line) => {
     history.push(line);
     let shot = null;
@@ -112,7 +113,7 @@ export async function runComputer({ llm, driver, goal, startUrl, mode = 'researc
       `Goal: ${goal}`,
       mode === 'act'
         ? `Mode: ACT. A group member approved this plan: ${plan}. You may submit forms on ${actHost} to carry out exactly that plan, nothing else.`
-        : 'Mode: RESEARCH. You can search and read, but anything that submits, books or buys is blocked. When you reach that point, stop and finish with what you found (options, prices, the exact page/link where it would be booked).',
+        : 'Mode: RESEARCH. You can search and read, but anything that submits, books or buys is blocked. Do not open booking or checkout forms: as soon as you can see the options (times, prices, availability, product details), finish and report them, including the best few options and the link where it would be booked.',
       secretInfo.length ? `Vault secrets you can type with {{secret:NAME}}: ${secretInfo.map((s) => `${s.name}${s.description ? ` (${s.description})` : ''}`).join(', ')}. Never write secret values anywhere else.` : 'No vault secrets are available.',
       'Each turn you see the current page: interactive elements with refs, and its text. Use exactly one tool per turn.',
     ].join('\n');
@@ -120,8 +121,12 @@ export async function runComputer({ llm, driver, goal, startUrl, mode = 'researc
       let snap;
       try { snap = await session.snapshot(); } catch (e) { snap = { url: '', title: '', text: `(page error: ${e.message})`, elements: [] }; }
       const blocked = session.takeBlocked();
+      const key = (snap.url || '').split('#')[0];
+      visits.set(key, (visits.get(key) || 0) + 1);
+      const circling = visits.get(key) >= 3;
       const user = [
         history.length ? `Steps so far:\n${history.map((h, n) => `${n + 1}. ${h}`).join('\n')}` : '',
+        circling ? '⚠ You have been on this page several times. Stop going in circles: finish now with what you have found so far.' : '',
         blocked.length ? `⚠ Blocked by the safety layer: ${blocked.join(', ')}${mode === 'research' ? ' (research mode cannot submit; finish and report what you found).' : '.'}` : '',
         `Current page:\n${compact(snap, secrets)}`,
       ].filter(Boolean).join('\n\n');

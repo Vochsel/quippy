@@ -225,6 +225,11 @@ private struct PeekLine: View {
                 Text(typers.count == 1 ? "\(first) is typing…" : "\(typers.count) people are typing…")
                     .foregroundStyle(Theme.muted)
                     .italic()
+            } else if let busy = store.agent?.busyText(in: space.id) {
+                HStack(spacing: 4) {
+                    Text("✦").fontWeight(.bold).foregroundStyle(Theme.aiGradient)
+                    Text(busy).foregroundStyle(Theme.muted).italic()
+                }
             } else if let last = channel.messages.last {
                 HStack(spacing: 0) {
                     Text(prefix(last)).fontWeight(.semibold).layoutPriority(1)
@@ -255,7 +260,7 @@ private struct PeekLine: View {
     private func prefix(_ message: Message) -> String {
         switch message.kind {
         case .event: return ""
-        case .ai: return "✦ Shout: "
+        case .ai, .agent: return "✦ \(store.agentName): "
         default: return store.isMe(message.userId) ? "You: " : "\(store.name(of: message.userId)): "
         }
     }
