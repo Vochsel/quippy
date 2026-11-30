@@ -56,6 +56,7 @@ export function playwrightComputer({ log = console, hostMap = {} } = {}) {
         async select(ref, option) { await el(ref).selectOption({ label: option }, { timeout: 5000 }).catch(() => el(ref).selectOption(option, { timeout: 5000 })); },
         async back() { await page.goBack({ timeout: 8000 }).catch(() => {}); await settle(); },
         screenshot: () => page.screenshot({ type: 'jpeg', quality: 62 }),
+        submitted: () => policy.state.submitted,
         takeBlocked() { const out = policy.blocked.slice(seen); seen = policy.blocked.length; return out; },
         async close() { await ctx.close(); },
       };

@@ -44,6 +44,7 @@ export function browserRenderingComputer(binding) {
         },
         async back() { await page.goBack({ timeout: 8000 }).catch(() => {}); },
         screenshot: async () => new Uint8Array(await page.screenshot({ type: 'jpeg', quality: 62 })),
+        submitted: () => policy.state.submitted,
         takeBlocked() { const out = policy.blocked.slice(seen); seen = policy.blocked.length; return out; },
         async close() { await context.close().catch(() => {}); await browser.close().catch(() => {}); },
       };

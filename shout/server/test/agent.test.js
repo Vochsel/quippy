@@ -28,6 +28,7 @@ function computerBrain(body) {
   const url = (user.match(/^URL: (.*)$/m) || [])[1] || '';
   if (/Blocked by the safety layer/.test(user)) return call('finish', { result: 'Saturday 07:12 is available for 3 at $74 each; booking needs approval.' });
   if (/Booking confirmed/.test(user)) return call('finish', { result: `Booked: ${(user.match(/Reference (MP-\d+)/) || [])[1]}` });
+  if (/Mode: ACT/.test(sys) && globalThis.__stopEarly && /\/moorepark\/book/.test((user.match(/^URL: (.*)$/m) || [])[1] || '') && /\(filled\)/.test(user)) { globalThis.__stopEarly = false; return call('finish', { result: 'Filled the form' }); }
   if (/\/moorepark$/.test(url) || /\/moorepark\/$/.test(url)) {
     if (!/value="3"/.test(user) && ref(/(e\d+) \[select\]/)) return call('select', { ref: ref(/(e\d+) \[select\]/), option: '3' });
     return call('click', { ref: ref(/(e\d+) \[button\] "Find tee times"/) });
@@ -177,11 +178,17 @@ test('research → approval → booking, recorded in a new Golf space', async ()
     const text = lastUserText(body);
     const done = body.messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
     const apId = (text.match(/APPROVED request (ap_[a-z0-9]+)/) || [])[1];
-    if (done.length === 0) return call('use_computer', { goal: 'Book Saturday 07:12 for 3 under Ben', start_url: start, mode: 'act', approval_id: apId });
-    if (done.length === 1) { assert.match(done[0].result, /Booked: MP-\d+/); return call('create_space', { template: 'golf' }); }
-    if (done.length === 2) {
+    if (done.length === 0) { globalThis.__stopEarly = true; return call('use_computer', { goal: 'Book Saturday 07:12 for 3 under Ben', start_url: start, mode: 'act', approval_id: apId }); }
+    if (done.length === 1) {
+      // the browser stopped before submitting: the approval must still be usable
+      assert.equal(done[0].submitted, false);
+      assert.match(done[0].note, /still valid/);
+      return call('use_computer', { goal: 'Book Saturday 07:12 for 3 under Ben', start_url: start, mode: 'act', approval_id: (done[0].note.match(/approval (ap_[a-z0-9]+)/) || [])[1] });
+    }
+    if (done.length === 2) { assert.match(done[1].result, /Booked: MP-\d+/); assert.equal(done[1].submitted, true); return call('create_space', { template: 'golf' }); }
+    if (done.length === 3) {
       const sat = new Date(); sat.setDate(sat.getDate() + ((6 - sat.getDay() + 7) % 7 || 7)); sat.setHours(7, 12, 0, 0);
-      return call('run_new_space_action', { space_id: done[1].space_id, action: 'plan_round', params: { when: sat.getTime() + 86400000 * 7, course: 'Moore Park', note: `Booked by Shout · ${done[0].result.replace('Booked: ', 'ref ')}` } });
+      return call('run_new_space_action', { space_id: done[2].space_id, action: 'plan_round', params: { when: sat.getTime() + 86400000 * 7, course: 'Moore Park', note: `Booked by Shout · ${done[1].result.replace('Booked: ', 'ref ')}` } });
     }
     return { content: 'Booked ✓ Saturday 7:12 at Moore Park.' };
   };

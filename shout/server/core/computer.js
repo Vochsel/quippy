@@ -42,8 +42,10 @@ const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3
 // Network policy used by every driver.
 export function makePolicy({ mode, actHost, allowPrivateHosts = [] }) {
   const blocked = [];
+  const state = { submitted: 0 };
   return {
     blocked,
+    state,
     check(method, rawUrl) {
       let u;
       try { u = new URL(rawUrl); } catch { return { ok: false, why: 'bad url' }; }
@@ -58,6 +60,7 @@ export function makePolicy({ mode, actHost, allowPrivateHosts = [] }) {
           blocked.push(`${m} ${u.host}${u.pathname}`);
           return { ok: false, why: mode === 'act' ? 'outside the approved site' : 'research mode' };
         }
+        state.submitted++;
       }
       return { ok: true };
     },
@@ -112,7 +115,7 @@ export async function runComputer({ llm, driver, goal, startUrl, mode = 'researc
       'You operate a web browser for an AI agent in a friend group chat. Work efficiently and finish in as few steps as possible.',
       `Goal: ${goal}`,
       mode === 'act'
-        ? `Mode: ACT. A group member approved this plan: ${plan}. You may submit forms on ${actHost} to carry out exactly that plan, nothing else.`
+        ? `Mode: ACT. A group member approved this plan: ${plan}. Carry out the whole plan on ${actHost}, including the final submit/confirm click, and nothing else. Only finish once you can see the result (a confirmation, reference number or a clear error).`
         : 'Mode: RESEARCH. You can search and read, but anything that submits, books or buys is blocked. Do not open booking or checkout forms: as soon as you can see the options (times, prices, availability, product details), finish and report them, including the best few options and the link where it would be booked.',
       secretInfo.length ? `Vault secrets you can type with {{secret:NAME}}: ${secretInfo.map((s) => `${s.name}${s.description ? ` (${s.description})` : ''}`).join(', ')}. Never write secret values anywhere else.` : 'No vault secrets are available.',
       'Each turn you see the current page: interactive elements with refs, and its text. Use exactly one tool per turn.',
@@ -133,16 +136,16 @@ export async function runComputer({ llm, driver, goal, startUrl, mode = 'researc
       const r = await llm.chatTools({ system, messages: [{ role: 'user', content: user }], tools: TOOLS, maxTokens: 700, model: llm.cfg.computerModel || llm.cfg.model });
       const call = r.toolCalls[0];
       if (!call) {
-        return { ok: true, result: r.content || 'Done.', url: snap.url, steps: history, usedSecrets: [...usedSecrets] };
+        return { ok: true, result: r.content || 'Done.', url: snap.url, steps: history, usedSecrets: [...usedSecrets], submitted: session.submitted() };
       }
       const a = call.args || {};
       if (call.name === 'finish') {
         await step('Finished');
-        return { ok: true, result: String(a.result || '').slice(0, 2000), url: snap.url, steps: history, usedSecrets: [...usedSecrets] };
+        return { ok: true, result: String(a.result || '').slice(0, 2000), url: snap.url, steps: history, usedSecrets: [...usedSecrets], submitted: session.submitted() };
       }
       if (call.name === 'fail') {
         await step(`Stopped: ${a.reason}`);
-        return { ok: false, result: String(a.reason || 'Could not finish').slice(0, 800), url: snap.url, steps: history, usedSecrets: [...usedSecrets] };
+        return { ok: false, result: String(a.reason || 'Could not finish').slice(0, 800), url: snap.url, steps: history, usedSecrets: [...usedSecrets], submitted: session.submitted() };
       }
       const label = (ref) => snap.elements.find((e) => e.ref === ref)?.label || ref;
       try {
@@ -173,7 +176,7 @@ export async function runComputer({ llm, driver, goal, startUrl, mode = 'researc
         history.push(`(error: ${e.message.slice(0, 120)})`);
       }
     }
-    return { ok: false, result: 'Ran out of steps before finishing.', url: '', steps: history, usedSecrets: [...usedSecrets] };
+    return { ok: false, result: 'Ran out of steps before finishing.', url: '', steps: history, usedSecrets: [...usedSecrets], submitted: session.submitted() };
   } finally {
     await session.close().catch(() => {});
   }

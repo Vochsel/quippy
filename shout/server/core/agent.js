@@ -515,14 +515,15 @@ export class GroupAgent {
         lines.push('The browser hit a problem');
         if (a.mode === 'act' && this.meta.approvals?.[a.approval_id]) { this.meta.approvals[a.approval_id].used = false; e.saveMeta(); }
       }
-      // An approved run that didn't finish leaves the approval usable for one retry.
-      if (a.mode === 'act' && !result.ok && this.meta.approvals?.[a.approval_id]) { this.meta.approvals[a.approval_id].used = false; e.saveMeta(); }
+      // An approved run that never submitted anything (or failed) leaves the approval usable.
+      const retry = a.mode === 'act' && (!result.ok || !result.submitted) && this.meta.approvals?.[a.approval_id];
+      if (retry) { this.meta.approvals[a.approval_id].used = false; e.saveMeta(); }
       const last = e.findMessage(ctx.spaceId, card.id);
       e.patchMessage(ctx.spaceId, card.id, { card: { ...last.card, status: result.ok ? 'done' : 'failed', lines: lines.slice(-6) } });
       for (const n of result.usedSecrets || []) step('vault', `used ${n} on ${host}`);
       step(`computer (${a.mode})`, `${host}: ${result.result.slice(0, 100)}`, result.ok);
       this.#setBusy(ctx.spaceId, 'thinking…');
-      return { ok: result.ok, result: result.result, final_url: result.url };
+      return { ok: result.ok, result: result.result, final_url: result.url, ...(a.mode === 'act' ? { submitted: !!result.submitted, ...(retry ? { note: `Nothing was submitted, so approval ${a.approval_id} is still valid: call use_computer again in act mode with it to finish the plan.` } : {}) } : {}) };
     });
 
     add({ name: 'request_approval', description: 'Ask the group to approve something with real-world consequences. Posts an Approve/Decline card. Then stop and tell the group you are waiting.', parameters: { type: 'object', properties: { title: { type: 'string', description: 'e.g. "Book Moore Park, Sat 7:12am for 3"' }, details: { type: 'array', items: { type: 'string' }, description: 'Short lines: time, players, cost, who it is booked under' }, site: { type: 'string', description: 'Host the action happens on, e.g. moorepark.example' }, plan: { type: 'string', description: 'Exactly what you will do once approved' } }, required: ['title', 'site', 'plan'] } }, async (a) => {
