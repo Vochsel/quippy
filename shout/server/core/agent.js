@@ -476,13 +476,13 @@ export class GroupAgent {
       return { ok: true, started: true, note: 'Building in the background; a card will appear when it is ready.' };
     });
 
-    add({ name: 'use_computer', description: 'Use a real web browser. mode "research" can search and read but cannot submit/book/buy (blocked). mode "act" carries out an APPROVED plan (needs approval_id) on the approved site only. Returns what it found or did.', parameters: { type: 'object', properties: { goal: { type: 'string', description: 'Concrete goal with all details (date, time, players, budget…)' }, start_url: { type: 'string' }, mode: { type: 'string', enum: ['research', 'act'] }, approval_id: { type: 'string' } }, required: ['goal', 'start_url', 'mode'] } }, async (a) => {
+    add({ name: 'use_computer', description: 'Use a real web browser. mode "research" can search and read but cannot submit/book/buy (blocked). mode "act" carries out an APPROVED plan (needs approval_id) on the approved site only, all the way through the final confirm/book/buy click (say so in the goal). Returns what it found or did.', parameters: { type: 'object', properties: { goal: { type: 'string', description: 'Concrete goal with all details (date, time, players, budget…)' }, start_url: { type: 'string' }, mode: { type: 'string', enum: ['research', 'act'] }, approval_id: { type: 'string' } }, required: ['goal', 'start_url', 'mode'] } }, async (a) => {
       if (!this.computer) return { error: 'No computer is available on this server.' };
       let host;
       try { host = new URL(a.start_url).host; } catch { return { error: 'start_url must be a full URL' }; }
       const s = this.settings();
       if (s.allowedHosts.length && !s.allowedHosts.includes(host.toLowerCase())) return { error: `${host} is not in this group's allowed sites` };
-      let actHost = null, plan = '';
+      let actHost = null, plan = '', approvedBy = '';
       if (a.mode === 'act') {
         const ap = this.meta.approvals?.[a.approval_id];
         if (!ap || ap.status !== 'approved') return { error: 'Act mode needs an approved approval_id. Use request_approval first.' };
@@ -490,6 +490,7 @@ export class GroupAgent {
         if (ap.used) return { error: 'That approval was already used.' };
         actHost = ap.site;
         plan = ap.plan;
+        approvedBy = this.engine.member(ap.decidedBy)?.name || '';
         ap.used = true;
         e.saveMeta();
       }
@@ -500,7 +501,7 @@ export class GroupAgent {
       let result;
       try {
       result = await runComputer({
-        llm: this.llm, driver: this.computer, goal: a.goal, startUrl: a.start_url, mode: a.mode, actHost, plan,
+        llm: this.llm, driver: this.computer, goal: a.goal, startUrl: a.start_url, mode: a.mode, actHost, plan, approvedBy,
         secrets: await this.#openSecrets(), secretInfo, allowPrivateHosts: this.allowPrivateHosts, log: this.log,
         onStep: async ({ line, screenshot }) => {
           lines.push(line);

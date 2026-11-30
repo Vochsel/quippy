@@ -95,7 +95,7 @@ const TOOLS = [
 ];
 
 // Run a browsing task. driver.open() → session; onStep({line, screenshot}) after each step.
-export async function runComputer({ llm, driver, goal, startUrl, mode = 'research', actHost = null, plan = '', secrets = new Map(), secretInfo = [], allowPrivateHosts = [], onStep = async () => {}, maxSteps = 18, log = console }) {
+export async function runComputer({ llm, driver, goal, startUrl, mode = 'research', actHost = null, plan = '', approvedBy = '', secrets = new Map(), secretInfo = [], allowPrivateHosts = [], onStep = async () => {}, maxSteps = 18, log = console }) {
   const session = await driver.open({ mode, actHost, allowPrivateHosts });
   const history = [];
   const usedSecrets = new Set();
@@ -115,7 +115,7 @@ export async function runComputer({ llm, driver, goal, startUrl, mode = 'researc
       'You operate a web browser for an AI agent in a friend group chat. Work efficiently and finish in as few steps as possible.',
       `Goal: ${goal}`,
       mode === 'act'
-        ? `Mode: ACT. A group member approved this plan: ${plan}. Carry out the whole plan on ${actHost}, including the final submit/confirm click, and nothing else. Only finish once you can see the result (a confirmation, reference number or a clear error).`
+        ? `Mode: ACT. ${approvedBy || 'A group member'} tapped Approve in the group chat for exactly this plan: ${plan}. That approval covers the final Confirm/Book/Buy click: clicking it IS the job, so do not stop at a review or confirmation form and do not ask again. Do it on ${actHost} only, nothing beyond the plan. Finish only once you can see the outcome (a confirmation page, a reference number, or a clear error message).`
         : 'Mode: RESEARCH. You can search and read, but anything that submits, books or buys is blocked. Do not open booking or checkout forms: as soon as you can see the options (times, prices, availability, product details), finish and report them, including the best few options and the link where it would be booked.',
       secretInfo.length ? `Vault secrets you can type with {{secret:NAME}}: ${secretInfo.map((s) => `${s.name}${s.description ? ` (${s.description})` : ''}`).join(', ')}. Never write secret values anywhere else.` : 'No vault secrets are available.',
       'Each turn you see the current page: interactive elements with refs, and its text. Use exactly one tool per turn.',
