@@ -515,6 +515,8 @@ export class GroupAgent {
         lines.push('The browser hit a problem');
         if (a.mode === 'act' && this.meta.approvals?.[a.approval_id]) { this.meta.approvals[a.approval_id].used = false; e.saveMeta(); }
       }
+      // An approved run that didn't finish leaves the approval usable for one retry.
+      if (a.mode === 'act' && !result.ok && this.meta.approvals?.[a.approval_id]) { this.meta.approvals[a.approval_id].used = false; e.saveMeta(); }
       const last = e.findMessage(ctx.spaceId, card.id);
       e.patchMessage(ctx.spaceId, card.id, { card: { ...last.card, status: result.ok ? 'done' : 'failed', lines: lines.slice(-6) } });
       for (const n of result.usedSecrets || []) step('vault', `used ${n} on ${host}`);

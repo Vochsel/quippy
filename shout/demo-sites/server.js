@@ -89,7 +89,7 @@ function golf(req, url, body) {
 <input type="hidden" name="date" value="${esc(date)}"><input type="hidden" name="time" value="${esc(time)}"><input type="hidden" name="players" value="${players}">
 <label for="name">Lead player name</label><input id="name" name="name" autocomplete="name">
 <label for="member">Member number</label><input id="member" name="member" type="password" placeholder="MP0000000">
-<label for="mobile">Mobile</label><input id="mobile" name="mobile" type="tel">
+<label for="mobile">Mobile (optional)</label><input id="mobile" name="mobile" type="tel">
 <br><button type="submit">Confirm booking</button></form>` }, GOLF);
   }
   if (p === '/moorepark/book' && req.method === 'POST') {
