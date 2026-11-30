@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>aps-environment</key>
+	<string>development</string>
+	<!--
+	Universal links (https://YOUR-HOST/j/CODE opens the app). Uncomment, set your host,
+	enable Associated Domains on the App ID, and serve /.well-known/apple-app-site-association
+	from the server with appID TEAMID.com.example.shout and the path /j/*.
+
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:shout.example.workers.dev</string>
+	</array>
+	-->
+</dict>
+</plist>
