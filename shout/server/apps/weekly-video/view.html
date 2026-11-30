@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Weekly video</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; padding: 14px 14px calc(var(--inset, 0px) + 24px); font: 16px/1.4 var(--font); background: var(--bg); color: var(--text); }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  input, select, textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; width: 100%; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; }
+  .hero { position: relative; overflow: hidden; border: 0; color: #fff; background: radial-gradient(120% 140% at 0% 0%, #FF8A4C 0%, #FF5A1F 45%, #C2310B 100%); }
+  .hero .muted { color: rgba(255,255,255,.82); }
+  .hero .ring { width: 72px; height: 72px; border-radius: 50%; border: 3px solid rgba(255,255,255,.9); display: grid; place-items: center; font-size: 30px; font-weight: 800; color: #fff; flex: none; }
+  .big { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+  .muted { color: var(--muted); } .small { font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 12px; } .between { justify-content: space-between; }
+  .btn { display: block; width: 100%; padding: 14px; border-radius: 14px; font-weight: 700; background: var(--accent); color: var(--accent-text); text-align: center; }
+  .hero .btn { background: #fff; color: #C2310B; }
+  .btn.ghost { background: var(--surface-2); color: var(--text); }
+  .hero .btn.ghost { background: rgba(255,255,255,.18); color: #fff; }
+  .btn:disabled { opacity: .55; }
+  .stack > * + * { margin-top: 10px; }
+  h3 { margin: 20px 4px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; flex: none; }
+  video { width: 100%; border-radius: 14px; background: #000; display: block; max-height: 70vh; }
+  .reacts { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .reacts button { padding: 6px 10px; border-radius: 999px; background: var(--surface-2); font-size: 15px; }
+  .reacts button.on { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); outline: 1.5px solid var(--accent); }
+  .up { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+  .up .p { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 64px; font-size: 12px; text-align: center; }
+  .up .p .av { width: 44px; height: 44px; font-size: 17px; }
+  .up .p.now .av { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile { position: relative; aspect-ratio: 9 / 14; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+  .tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 0; max-height: none; pointer-events: none; }
+  .tile .lab { position: absolute; left: 6px; bottom: 6px; right: 6px; color: #fff; font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  .tile.missed { display: grid; place-items: center; color: var(--muted); font-size: 12px; text-align: center; padding: 6px; }
+  .progress { height: 8px; background: rgba(255,255,255,.25); border-radius: 99px; overflow: hidden; margin-top: 12px; }
+  .progress > div { height: 100%; background: #fff; width: 0; transition: width .2s; }
+  details summary { cursor: pointer; font-weight: 700; list-style: none; }
+  details summary::-webkit-details-marker { display: none; }
+  .ord { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+  .ord:first-child { border-top: 0; }
+  .ord button { width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); font-weight: 700; }
+  .toast { position: fixed; left: 50%; bottom: calc(var(--inset, 0px) + 20px); transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+  .toast.show { opacity: 1; }
+  .empty { text-align: center; padding: 18px 8px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast"></div>
+<script>
+const h = (tag, attrs, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'style') el.setAttribute('style', v);
+    else if (k in el && typeof v !== 'string') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
+  return el;
+};
+const EMOJI = ['🔥', '😂', '❤️', '👏', '😮'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ui = { playing: null, uploading: null, file: null, caption: '' };
+let S = null;
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), 2000);
+}
+async function act(name, params) {
+  try { await shout.act(name, params || {}); shout.haptic('success'); return true; }
+  catch (e) { shout.haptic('error'); toast(e.message); return false; }
+}
+const member = (id) => shout.member(id);
+function avatar(id, cls) {
+  const m = member(id);
+  return h('div', { class: cls || 'av', style: `background:${m.color}` }, (m.name || '?').slice(0, 1).toUpperCase());
+}
+const holder = () => (S.order.length ? S.order[S.turn % S.order.length] : null);
+function dueLong(ms) {
+  const d = new Date(ms);
+  return `${DAYS[d.getDay()]} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+
+function pickVideo() {
+  const input = h('input', { type: 'file', accept: 'video/*', style: 'display:none' });
+  input.addEventListener('change', () => {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    ui.file = f; render();
+  });
+  document.body.append(input);
+  input.click();
+  setTimeout(() => input.remove(), 60000);
+}
+
+async function upload() {
+  const f = ui.file;
+  if (!f) return;
+  ui.uploading = 0; render();
+  try {
+    const res = await shout.upload(f, (p) => { ui.uploading = p; const bar = document.getElementById('bar'); if (bar) bar.style.width = `${Math.round(p * 100)}%`; });
+    const ok = await act('post_video', { url: res.url, caption: ui.caption.trim() || undefined });
+    if (ok) { ui.file = null; ui.caption = ''; ui.playing = null; toast('Posted 🎉'); }
+  } catch (e) {
+    toast(e.message || 'Upload failed');
+  }
+  ui.uploading = null; render();
+}
+
+function heroView() {
+  const who = holder();
+  if (S.paused) return h('div', { class: 'card hero' }, h('div', { class: 'big' }, 'Paused ⏸'), h('div', { class: 'muted' }, 'The rotation is on a break.'),
+    h('div', { style: 'margin-top:14px' }, h('button', { class: 'btn', onclick: () => act('pause') }, 'Resume')));
+  if (!who) return h('div', { class: 'card hero' }, h('div', { class: 'big' }, 'Nobody is in the rotation'),
+    h('div', { style: 'margin-top:14px' }, h('button', { class: 'btn', onclick: () => act('join_rotation') }, 'Join it')));
+  const mine = who === shout.me.id;
+  const m = member(who);
+  const top = h('div', { class: 'row' },
+    h('div', { class: 'ring', style: `background:${m.color}` }, (m.name || '?').slice(0, 1).toUpperCase()),
+    h('div', {},
+      h('div', { class: 'muted small' }, `Week ${S.week} · ${S.prompt}`),
+      h('div', { class: 'big' }, mine ? "You're up" : `${m.name}'s turn`),
+      h('div', { class: 'muted small' }, `Due ${dueLong(S.due)} · ${shout.fmt.relative(S.due)}`)));
+  if (!mine) return h('div', { class: 'card hero' }, top);
+  if (ui.uploading != null) return h('div', { class: 'card hero' }, top,
+    h('div', { style: 'margin-top:14px;font-weight:700' }, 'Uploading…'), h('div', { class: 'progress' }, h('div', { id: 'bar', style: `width:${Math.round(ui.uploading * 100)}%` })));
+  if (ui.file) {
+    const cap = h('input', { placeholder: 'Caption (optional)', value: ui.caption, maxlength: 200, oninput: (e) => { ui.caption = e.target.value; } });
+    return h('div', { class: 'card hero' }, top,
+      h('div', { class: 'stack', style: 'margin-top:14px' },
+        h('video', { src: URL.createObjectURL(ui.file), controls: true, playsinline: true, muted: false }),
+        cap,
+        h('button', { class: 'btn', onclick: upload }, 'Post it'),
+        h('button', { class: 'btn ghost', onclick: () => { ui.file = null; render(); } }, 'Choose another')));
+  }
+  return h('div', { class: 'card hero' }, top,
+    h('div', { class: 'stack', style: 'margin-top:16px' },
+      h('button', { class: 'btn', onclick: pickVideo }, '🎬 Record or choose your video'),
+      h('button', { class: 'btn ghost', onclick: () => shout.confirm('Skip your turn this week?').then((yes) => yes && act('skip_turn')) }, 'Skip my turn')));
+}
+
+function playerView() {
+  const e = ui.playing ? S.entries.find((x) => x.id === ui.playing) : S.entries[0];
+  if (!e) return h('div', { class: 'card empty' }, h('div', { style: 'font-size:40px' }, '🎞️'), h('div', { style: 'font-weight:700' }, 'No videos yet'), h('div', { class: 'muted small' }, 'Week 1 is the hardest. Then it’s a habit.'));
+  const counts = {};
+  for (const v of Object.values(e.reactions || {})) counts[v] = (counts[v] || 0) + 1;
+  const mine = (e.reactions || {})[shout.me.id];
+  return h('div', { class: 'card' },
+    h('div', { class: 'row between', style: 'margin-bottom:10px' },
+      h('div', { class: 'row' }, avatar(e.userId), h('div', {}, h('div', { style: 'font-weight:700' }, member(e.userId).name), h('div', { class: 'muted small' }, `Week ${e.week} · ${shout.fmt.relative(e.at)}`)))),
+    h('video', { src: e.url, controls: true, playsinline: true, preload: 'metadata' }),
+    e.caption ? h('div', { style: 'margin-top:10px' }, e.caption) : null,
+    h('div', { class: 'reacts' }, EMOJI.map((em) => h('button', { class: mine === em ? 'on' : '', onclick: () => act('react', { entryId: e.id, emoji: em }) }, `${em}${counts[em] ? ' ' + counts[em] : ''}`))));
+}
+
+function upNextView() {
+  if (!S.order.length) return null;
+  const list = [];
+  for (let i = 0; i < Math.min(S.order.length, 8); i++) list.push(S.order[(S.turn + i) % S.order.length]);
+  return h('div', {}, h('h3', {}, 'Up next'),
+    h('div', { class: 'card' }, h('div', { class: 'up' }, list.map((id, i) => h('div', { class: `p ${i === 0 ? 'now' : ''}` }, avatar(id), i === 0 ? 'Now' : member(id).name)))));
+}
+
+function archiveView() {
+  const items = [];
+  const byWeek = {};
+  for (const e of S.entries) byWeek[e.week] = e;
+  for (const hst of S.history.slice(0, 30)) {
+    const e = byWeek[hst.week];
+    if (e && hst.status === 'posted') items.push(h('button', { class: 'tile', onclick: () => { ui.playing = e.id; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+      h('video', { src: `${e.url}#t=0.5`, preload: 'metadata', muted: true, playsinline: true }),
+      h('div', { class: 'lab' }, `W${e.week} · ${member(e.userId).name}`)));
+    else items.push(h('div', { class: 'tile missed' }, `W${hst.week} · ${member(hst.userId).name}`, h('br'), hst.status === 'skipped' ? 'skipped' : 'missed'));
+  }
+  if (!items.length) return null;
+  return h('div', {}, h('h3', {}, 'Archive'), h('div', { class: 'grid' }, items));
+}
+
+function settingsView() {
+  const inRot = S.order.includes(shout.me.id);
+  const day = h('select', {}, DAYS.map((d, i) => h('option', { value: String(i), selected: i === S.dueWeekday }, d)));
+  const hour = h('select', {}, Array.from({ length: 24 }, (_, i) => h('option', { value: String(i), selected: i === S.dueHour }, new Date(2020, 0, 1, i).toLocaleTimeString([], { hour: 'numeric' }))));
+  const prompt = h('input', { value: S.prompt, maxlength: 120 });
+  const move = (i, d) => { const o = [...S.order]; const j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; act('set_order', { order: o }); };
+  return h('details', { class: 'card', style: 'margin-top:20px' },
+    h('summary', {}, '⚙︎ Rotation settings'),
+    h('div', { class: 'stack', style: 'margin-top:12px' },
+      h('div', { class: 'row' }, day, hour, h('button', { class: 'btn', style: 'width:auto;padding:12px 14px', onclick: () => act('set_schedule', { weekday: Number(day.value), hour: Number(hour.value) }) }, 'Save')),
+      h('div', { class: 'row' }, prompt, h('button', { class: 'btn', style: 'width:auto;padding:12px 14px', onclick: () => prompt.value.trim() && act('set_prompt', { prompt: prompt.value.trim() }) }, 'Save')),
+      h('div', {}, S.order.map((id, i) => h('div', { class: 'ord' }, avatar(id), h('div', { style: 'flex:1' }, member(id).name),
+        h('button', { onclick: () => move(i, -1) }, '↑'), h('button', { onclick: () => move(i, 1) }, '↓')))),
+      h('button', { class: 'btn ghost', onclick: () => act(inRot ? 'leave_rotation' : 'join_rotation') }, inRot ? 'Leave the rotation' : 'Join the rotation'),
+      h('button', { class: 'btn ghost', onclick: () => act('pause') }, S.paused ? 'Resume the rotation' : 'Pause (holidays)')));
+}
+
+function render() {
+  if (!S) return;
+  document.getElementById('app').replaceChildren(heroView(), playerView(), upNextView() || '', archiveView() || '', settingsView());
+}
+
+shout.subscribe((state) => {
+  S = state;
+  const busy = ui.uploading != null || (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName));
+  const playing = [...document.querySelectorAll('video')].some((v) => !v.paused);
+  if (!busy && !playing) render();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "shout-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shout: groups, spaces and live mini-apps. Node dev server + Cloudflare Worker.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
+    "quickjs-emscripten-core": "^0.32.0",
+    "ws": "^8.23.1"
+  },
+  "main": "node/index.js",
+  "scripts": {
+    "bundle": "node scripts/bundle-apps.mjs",
+    "dev": "node scripts/bundle-apps.mjs && SHOUT_DEV=1 node --no-warnings=ExperimentalWarning --watch node/index.js",
+    "start": "node scripts/bundle-apps.mjs && node --no-warnings=ExperimentalWarning node/index.js",
+    "test": "node scripts/bundle-apps.mjs && node --no-warnings=ExperimentalWarning --test test/*.test.js",
+    "cf:dev": "node scripts/bundle-apps.mjs && npx wrangler@4 dev",
+    "cf:deploy": "node scripts/bundle-apps.mjs && npx wrangler@4 deploy"
+  }
+}

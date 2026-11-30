@@ -1,0 +1,20 @@
+# Gradle / Android Studio
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Machine-specific
+local.properties
+
+# Firebase config is per-project; add your own (see README)
+app/google-services.json
+
+# Signing
+*.jks
+*.keystore

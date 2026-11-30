@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shout</string>
+    <string name="channel_messages_id">messages</string>
+    <string name="channel_messages_name">Messages and reminders</string>
+    <string name="channel_messages_desc">New messages in your groups and reminders from spaces</string>
+</resources>

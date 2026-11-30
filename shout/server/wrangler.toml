@@ -1,0 +1,41 @@
+# Shout on Cloudflare: front Worker + Durable Objects (one per group, one
+# directory) + R2 for photos/videos + the web client as static assets.
+# See ../docs/DEPLOY.md. Requires the Workers Paid plan (Durable Objects + CPU).
+name = "shout"
+main = "worker/index.js"
+compatibility_date = "2025-09-01"
+
+[build]
+command = "node scripts/bundle-apps.mjs"
+
+[assets]
+directory = "./web"
+binding = "ASSETS"
+
+[vars]
+SHOUT_DEFAULT_TZ = "Australia/Sydney"
+# PUBLIC_URL = "https://shout.example.com"   # set if you use a custom domain
+# LLM_MODEL = "anthropic/claude-sonnet-5.5"   # whispers (default with the AI Gateway)
+# LLM_SMART_MODEL = "anthropic/claude-fable-5.2"   # app building
+
+# Secrets (npx wrangler secret put <NAME>):
+#   SHOUT_SECRET          random string; signs tokens (required)
+#   AI_GATEWAY_API_KEY    Vercel AI Gateway key (or LLM_BASE_URL + LLM_API_KEY)
+#   APNS_KEY_ID, APNS_TEAM_ID, APNS_PRIVATE_KEY, APNS_TOPIC   iOS push
+#   FCM_PROJECT_ID, FCM_SERVICE_ACCOUNT                         Android push
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "shout-media"
+
+[[durable_objects.bindings]]
+name = "GROUPS"
+class_name = "GroupDO"
+
+[[durable_objects.bindings]]
+name = "DIRECTORY"
+class_name = "DirectoryDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GroupDO", "DirectoryDO"]

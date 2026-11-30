@@ -46,3 +46,7 @@ test/            node:test suite — simulates full games with bots + mocked tim
 - `npm run cf:dev` / `npm run cf:deploy` — Cloudflare Worker locally / to production (unguarded)
 
 See `docs/MAKING_GAMES.md` for the game API and `docs/DEPLOY.md` for production.
+
+## Shout (`shout/`)
+
+A separate product built on the same ideas: group chats with spaces, each pinning a live mini-app. It has its own server (`shout/server`, Node + Cloudflare Worker, `npm test` inside it), native apps (`shout/ios` SwiftUI, `shout/android` Compose) and docs (`shout/docs/PROTOCOL.md` is the contract between them; `APPS.md` is the mini-app format). Mini-app logic runs in a QuickJS sandbox; its actions are the single source of truth for the page, the native composer, the AI and MCP agents. Keep the three clients in step with PROTOCOL.md.

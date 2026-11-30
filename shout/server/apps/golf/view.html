@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Golf</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; padding: 14px 14px calc(var(--inset, 0px) + 24px); font: 16px/1.4 var(--font); background: var(--bg); color: var(--text); }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  input, select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; width: 100%; }
+  .tabs { display: flex; gap: 4px; background: var(--surface-2); border-radius: 14px; padding: 4px; margin-bottom: 14px; position: sticky; top: 6px; z-index: 5; }
+  .tabs button { flex: 1; padding: 9px 4px; border-radius: 11px; font-weight: 600; font-size: 14px; color: var(--muted); }
+  .tabs button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; }
+  .hero { background: linear-gradient(135deg, #1E8E5A, #146B43); color: #fff; border: 0; }
+  .hero .muted { color: rgba(255,255,255,.78); }
+  .big { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .between { justify-content: space-between; }
+  .seg { display: flex; gap: 8px; margin-top: 14px; }
+  .seg button { flex: 1; padding: 12px 6px; border-radius: 14px; font-weight: 700; background: rgba(255,255,255,.16); color: #fff; }
+  .seg button.on { background: #fff; color: #146B43; }
+  .btn { display: block; width: 100%; padding: 14px; border-radius: 14px; font-weight: 700; background: var(--accent); color: var(--accent-text); text-align: center; }
+  .btn.ghost { background: var(--surface-2); color: var(--text); }
+  .btn.bad { background: transparent; color: var(--bad); }
+  .btn:disabled { opacity: .5; }
+  .stack > * + * { margin-top: 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  h3 { margin: 18px 4px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 14px; flex: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 5px; border-radius: 999px; background: var(--surface-2); font-size: 14px; }
+  .chip .av { width: 24px; height: 24px; font-size: 11px; }
+  .hole { text-align: center; }
+  .hole .num { font-size: 44px; font-weight: 800; letter-spacing: -0.03em; }
+  .navbtn { width: 48px; height: 48px; border-radius: 50%; background: var(--surface-2); font-size: 22px; font-weight: 700; }
+  .player { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .player:first-child { border-top: 0; }
+  .stepper { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .stepper button { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); font-size: 22px; font-weight: 700; }
+  .stepper .val { width: 44px; text-align: center; font-size: 24px; font-weight: 800; }
+  .birdie { color: var(--good); } .bogey { color: #E08A00; } .double { color: var(--bad); }
+  table { border-collapse: collapse; font-size: 13px; width: 100%; }
+  th, td { padding: 6px 5px; text-align: center; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
+  .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -16px; padding: 0 16px; }
+  .lb { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  .lb .pos { width: 22px; font-weight: 800; color: var(--muted); }
+  .lb .score { margin-left: auto; font-weight: 800; font-size: 18px; }
+  .empty { text-align: center; padding: 28px 10px; }
+  .empty .e { font-size: 44px; }
+  .toast { position: fixed; left: 50%; bottom: calc(var(--inset, 0px) + 20px); transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  label.f { display: block; font-size: 13px; color: var(--muted); margin: 0 2px 4px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast"></div>
+<script>
+const h = (tag, attrs, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'style') el.setAttribute('style', v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
+  return el;
+};
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ui = { tab: null, hole: null };
+let S = null;
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+async function act(name, params) {
+  try { await shout.act(name, params || {}); shout.haptic('success'); return true; }
+  catch (e) { shout.haptic('error'); toast(e.message); return false; }
+}
+function avatar(id) {
+  const m = shout.member(id);
+  return h('div', { class: 'av', style: `background:${m.color}` }, (m.name || '?').slice(0, 1).toUpperCase());
+}
+const name = (id) => shout.member(id).name;
+const course = (id) => S.courses.find((c) => c.id === id) || S.courses[0];
+const fmtPar = (n) => (n === 0 ? 'E' : n > 0 ? `+${n}` : `${n}`);
+function whenLong(ms) {
+  const d = new Date(ms);
+  return `${DAYS[d.getDay()]} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+function received(hcp, i, holes) {
+  const hh = Math.max(0, Math.round(holes === 9 ? (hcp || 0) / 2 : (hcp || 0)));
+  return Math.floor(hh / holes) + (i < hh % holes ? 1 : 0);
+}
+function tally(round) {
+  const out = {};
+  for (const uid of round.players) {
+    const sc = round.scores[uid] || [];
+    let strokes = 0, par = 0, points = 0, thru = 0;
+    round.pars.forEach((p, i) => {
+      if (typeof sc[i] !== 'number') return;
+      thru++; strokes += sc[i]; par += p;
+      points += Math.max(0, 2 + p + received(S.handicaps[uid], i, round.pars.length) - sc[i]);
+    });
+    out[uid] = { strokes, toPar: strokes - par, points, thru };
+  }
+  return out;
+}
+function rel(diff) {
+  const cls = diff <= -1 ? 'birdie' : diff === 1 ? 'bogey' : diff >= 2 ? 'double' : '';
+  return cls;
+}
+
+// ---------- Next round ----------
+function nextView() {
+  const me = shout.me.id;
+  if (S.next) {
+    const n = S.next, c = course(n.courseId), mine = n.rsvp[me];
+    const groups = { in: [], maybe: [], out: [], none: [] };
+    for (const m of shout.members) groups[n.rsvp[m.id] || 'none'].push(m.id);
+    const answer = (a) => h('button', { class: mine === a ? 'on' : '', onclick: () => act('rsvp', { answer: a }) },
+      a === 'in' ? "I'm in" : a === 'maybe' ? 'Maybe' : 'Out');
+    const group = (label, ids) => ids.length ? h('div', { class: 'card' },
+      h('div', { class: 'row between' }, h('strong', {}, label), h('span', { class: 'muted small' }, String(ids.length))),
+      h('div', { class: 'chips', style: 'margin-top:10px' }, ids.map((id) => h('span', { class: 'chip' }, avatar(id), name(id))))) : null;
+    return h('div', {},
+      h('div', { class: 'card hero' },
+        h('div', { class: 'muted small' }, `Next round · ${shout.fmt.relative(n.when)}`),
+        h('div', { class: 'big' }, whenLong(n.when)),
+        h('div', { style: 'font-weight:600;margin-top:4px' }, `⛳ ${c.name}`),
+        n.note ? h('div', { class: 'muted small', style: 'margin-top:6px' }, n.note) : null,
+        h('div', { class: 'seg' }, answer('in'), answer('maybe'), answer('out'))),
+      group("In", groups.in), group('Maybe', groups.maybe), group('Out', groups.out), group('No answer yet', groups.none),
+      h('div', { class: 'stack', style: 'margin-top:14px' },
+        h('button', { class: 'btn', onclick: () => act('start_round', {}).then((ok) => { if (ok) { ui.tab = 'card'; ui.hole = 1; } }) }, 'Start the round'),
+        h('button', { class: 'btn bad', onclick: () => shout.confirm('Call off this round?').then((yes) => yes && act('cancel_round')) }, 'Call it off')));
+  }
+  // Plan form
+  const sat = new Date(); sat.setDate(sat.getDate() + ((6 - sat.getDay() + 7) % 7 || 7)); sat.setHours(7, 0, 0, 0);
+  const pad = (n) => String(n).padStart(2, '0');
+  const date = h('input', { type: 'date', value: `${sat.getFullYear()}-${pad(sat.getMonth() + 1)}-${pad(sat.getDate())}` });
+  const time = h('input', { type: 'time', value: '07:00' });
+  const courseIn = h('input', { list: 'courses', placeholder: 'Course', value: S.courses.length > 1 ? S.courses[S.courses.length - 1].name : '' });
+  const note = h('input', { placeholder: 'Note (tee time, carts, bets…)' });
+  const last = S.rounds[0];
+  return h('div', {},
+    h('div', { class: 'empty' }, h('div', { class: 'e' }, '⛳'), h('div', { class: 'big', style: 'font-size:22px' }, 'No round planned'),
+      h('div', { class: 'muted' }, last ? `Last time ${name(last.winner)} won at ${last.courseName}.` : 'Set one up and everyone gets asked.')),
+    h('div', { class: 'card stack' },
+      h('div', { class: 'grid2' }, h('div', {}, h('label', { class: 'f' }, 'Day'), date), h('div', {}, h('label', { class: 'f' }, 'Tee time'), time)),
+      h('div', {}, h('label', { class: 'f' }, 'Course'), courseIn,
+        h('datalist', { id: 'courses' }, S.courses.map((c) => h('option', { value: c.name })))),
+      note,
+      h('button', { class: 'btn', onclick: () => {
+        const when = new Date(`${date.value}T${time.value || '07:00'}`).getTime();
+        if (!when) return toast('Pick a day');
+        act('plan_round', { when, course: courseIn.value.trim() || undefined, note: note.value.trim() || undefined });
+      } }, 'Plan the round')),
+    h('button', { class: 'btn ghost', onclick: () => act('start_round', { course: courseIn.value.trim() || undefined }).then((ok) => { if (ok) { ui.tab = 'card'; ui.hole = 1; } }) }, 'Just start a round now'));
+}
+
+// ---------- Scorecard ----------
+function cardView() {
+  const L = S.live;
+  if (!L) return h('div', { class: 'empty' }, h('div', { class: 'e' }, '🏌️'), h('div', { class: 'big', style: 'font-size:22px' }, 'No round live'),
+    h('div', { class: 'muted', style: 'margin-bottom:16px' }, 'Start one from the Next round tab.'),
+    h('button', { class: 'btn', onclick: () => act('start_round', {}).then((ok) => { if (ok) ui.hole = 1; }) }, 'Start a round now'));
+  const holes = L.pars.length, me = shout.me.id;
+  if (!ui.hole) {
+    const row = L.scores[me] || [];
+    let first = L.pars.findIndex((_, i) => typeof row[i] !== 'number');
+    ui.hole = first < 0 ? holes : first + 1;
+  }
+  const hole = Math.min(Math.max(ui.hole, 1), holes), par = L.pars[hole - 1];
+  const t = tally(L);
+  const stroke = S.format === 'stroke';
+  const players = [...L.players];
+  const set = (uid, v) => act('score', { hole, strokes: v, player: uid });
+  const ranked = players.filter((u) => t[u].thru).sort((a, b) => stroke ? t[a].toPar - t[b].toPar : t[b].points - t[a].points);
+  return h('div', {},
+    h('div', { class: 'card' },
+      h('div', { class: 'row between' },
+        h('button', { class: 'navbtn', onclick: () => { ui.hole = hole > 1 ? hole - 1 : holes; render(); } }, '‹'),
+        h('div', { class: 'hole' }, h('div', { class: 'muted small' }, L.courseName), h('div', { class: 'num' }, `Hole ${hole}`), h('div', { class: 'muted' }, `Par ${par}`)),
+        h('button', { class: 'navbtn', onclick: () => { ui.hole = hole < holes ? hole + 1 : 1; render(); } }, '›')),
+      h('div', { style: 'margin-top:10px' }, players.map((uid) => {
+        const v = (L.scores[uid] || [])[hole - 1];
+        const has = typeof v === 'number';
+        return h('div', { class: 'player' }, avatar(uid),
+          h('div', {}, h('div', { style: 'font-weight:700' }, name(uid)),
+            h('div', { class: 'muted small' }, t[uid].thru ? (stroke ? `${fmtPar(t[uid].toPar)} thru ${t[uid].thru}` : `${t[uid].points} pts thru ${t[uid].thru}`) : 'No scores yet')),
+          h('div', { class: 'stepper' },
+            h('button', { onclick: () => set(uid, has ? Math.max(1, v - 1) : par - 1) }, '−'),
+            h('div', { class: `val ${has ? rel(v - par) : 'muted'}` }, has ? String(v) : '–'),
+            h('button', { onclick: () => set(uid, has ? Math.min(15, v + 1) : par) }, '+')));
+      }))),
+    ranked.length ? h('div', { class: 'card' }, h('strong', {}, 'Leaderboard'),
+      ranked.map((uid, i) => h('div', { class: 'lb' }, h('span', { class: 'pos' }, String(i + 1)), avatar(uid), h('span', {}, name(uid)),
+        h('span', { class: 'muted small' }, `thru ${t[uid].thru}`),
+        h('span', { class: 'score' }, stroke ? fmtPar(t[uid].toPar) : `${t[uid].points}`)))) : null,
+    h('div', { class: 'card' }, h('strong', {}, 'Card'),
+      h('div', { class: 'scroll', style: 'margin-top:8px' }, h('table', {},
+        h('tr', {}, h('th', {}, 'Hole'), L.pars.map((_, i) => h('th', {}, String(i + 1))), h('th', {}, 'Tot')),
+        h('tr', {}, h('td', { class: 'muted' }, 'Par'), L.pars.map((p) => h('td', { class: 'muted' }, String(p))), h('td', { class: 'muted' }, String(L.pars.reduce((a, b) => a + b, 0)))),
+        players.map((uid) => h('tr', {}, h('td', {}, name(uid)),
+          L.pars.map((p, i) => { const v = (L.scores[uid] || [])[i]; return h('td', { class: typeof v === 'number' ? rel(v - p) : 'muted', onclick: () => { ui.hole = i + 1; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, typeof v === 'number' ? String(v) : '·'); }),
+          h('td', { style: 'font-weight:700' }, t[uid].thru ? String(t[uid].strokes) : '')))))),
+    h('div', { class: 'stack' },
+      h('button', { class: 'btn', onclick: () => shout.confirm('Finish the round and lock the card?').then((yes) => yes && act('finish_round').then((ok) => { if (ok) ui.tab = 'ladder'; })) }, 'Finish the round'),
+      h('button', { class: 'btn bad', onclick: () => shout.confirm('Scrap this scorecard?').then((yes) => yes && act('cancel_round')) }, 'Scrap the card')));
+}
+
+// ---------- Ladder ----------
+function ladderView() {
+  const year = new Date().getFullYear();
+  const season = S.rounds.filter((r) => new Date(r.date).getFullYear() === year);
+  const stats = {};
+  for (const r of season) {
+    for (const uid of r.players) {
+      const res = r.results[uid]; if (!res || !res.thru) continue;
+      const s = stats[uid] ||= { rounds: 0, wins: 0, points: 0, toPar: 0, best: null };
+      s.rounds++; if (r.winner === uid) s.wins++;
+      s.points += res.points; s.toPar += res.toPar;
+      const v = r.format === 'stroke' ? res.toPar : res.points;
+      if (s.best === null || (r.format === 'stroke' ? v < s.best : v > s.best)) s.best = v;
+    }
+  }
+  const stroke = S.format === 'stroke';
+  const rows = Object.entries(stats).sort((a, b) => b[1].wins - a[1].wins || (stroke ? a[1].toPar / a[1].rounds - b[1].toPar / b[1].rounds : b[1].points / b[1].rounds - a[1].points / a[1].rounds));
+  const hcpInput = h('input', { type: 'number', min: 0, max: 54, step: '0.1', placeholder: 'Your handicap', value: S.handicaps[shout.me.id] ?? '' });
+  return h('div', {},
+    h('div', { class: 'card' },
+      h('div', { class: 'row between' }, h('strong', {}, `${year} season`), h('span', { class: 'muted small' }, `${season.length} round${season.length === 1 ? '' : 's'}`)),
+      rows.length ? h('div', { class: 'scroll', style: 'margin-top:8px' }, h('table', {},
+        h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Rnds'), h('th', {}, 'Wins'), h('th', {}, stroke ? 'Avg' : 'Avg pts'), h('th', {}, 'Best')),
+        rows.map(([uid, s]) => h('tr', {}, h('td', {}, h('span', { class: 'row' }, avatar(uid), name(uid))), h('td', {}, String(s.rounds)), h('td', { style: 'font-weight:800' }, String(s.wins)),
+          h('td', {}, stroke ? fmtPar(Math.round(s.toPar / s.rounds)) : (s.points / s.rounds).toFixed(1)), h('td', {}, stroke ? fmtPar(s.best) : String(s.best))))))
+        : h('div', { class: 'muted', style: 'margin-top:8px' }, 'Finish a round to start the ladder.')),
+    h('h3', {}, 'Recent rounds'),
+    S.rounds.length ? S.rounds.slice(0, 10).map((r) => h('div', { class: 'card' },
+      h('div', { class: 'row between' }, h('strong', {}, r.courseName), h('span', { class: 'muted small' }, shout.fmt.day(r.date))),
+      h('div', { class: 'muted small', style: 'margin-top:4px' }, r.players.slice(0, 4).map((u, i) => `${i === 0 ? '🏆 ' : ''}${name(u)} ${r.format === 'stroke' ? fmtPar(r.results[u].toPar) : r.results[u].points + ' pts'}`).join(' · '))))
+      : h('div', { class: 'muted', style: 'padding:0 4px' }, 'None yet.'),
+    h('h3', {}, 'Handicaps & format'),
+    h('div', { class: 'card stack' },
+      h('div', { class: 'chips' }, shout.members.map((m) => h('span', { class: 'chip' }, avatar(m.id), `${m.name} ${S.handicaps[m.id] ?? '–'}`))),
+      h('div', { class: 'row' }, hcpInput, h('button', { class: 'btn', style: 'width:auto;padding:12px 16px', onclick: () => hcpInput.value !== '' && act('set_handicap', { handicap: Number(hcpInput.value) }) }, 'Save')),
+      h('div', { class: 'tabs', style: 'position:static;margin:0' },
+        ['stableford', 'stroke'].map((f) => h('button', { class: S.format === f ? 'on' : '', onclick: () => act('set_format', { format: f }) }, f === 'stableford' ? 'Stableford' : 'Stroke play')))));
+}
+
+function render() {
+  if (!S) return;
+  if (!ui.tab) ui.tab = S.live ? 'card' : 'next';
+  const tab = (id, label) => h('button', { class: ui.tab === id ? 'on' : '', onclick: () => { ui.tab = id; render(); } }, label);
+  const app = document.getElementById('app');
+  app.replaceChildren(
+    h('div', { class: 'tabs' }, tab('next', 'Next round'), tab('card', S.live ? 'Scorecard ●' : 'Scorecard'), tab('ladder', 'Ladder')),
+    ui.tab === 'next' ? nextView() : ui.tab === 'card' ? cardView() : ladderView());
+}
+
+shout.subscribe((state, info) => {
+  const wasLive = S && S.live;
+  S = state;
+  if (!wasLive && state.live && info && info.action === 'start_round') { ui.tab = 'card'; ui.hole = ui.hole || 1; }
+  if (wasLive && !state.live && ui.tab === 'card') ui.tab = state.rounds.length ? 'ladder' : 'next';
+  const focused = document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  if (!focused) render();
+});
+</script>
+</body>
+</html>

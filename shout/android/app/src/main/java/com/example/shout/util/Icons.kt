@@ -1,0 +1,47 @@
+package com.example.shout.util
+
+/** Tool icons are free-form strings from app logic; map common names to emoji, pass emoji through. */
+fun toolIconEmoji(icon: String?): String {
+    if (icon.isNullOrBlank()) return "⚡"
+    if (icon.any { it.code > 0x2000 }) return icon // already an emoji
+    return when (icon.lowercase().replace('_', '-')) {
+        "video", "film", "movie" -> "🎥"
+        "camera", "photo", "image", "picture" -> "📷"
+        "golf", "flag", "hole" -> "⛳"
+        "check", "done", "tick", "ok" -> "✅"
+        "x", "close", "cancel", "no", "out" -> "✖️"
+        "plus", "add", "new" -> "➕"
+        "minus", "remove" -> "➖"
+        "calendar", "date", "schedule" -> "📅"
+        "clock", "time", "timer", "alarm" -> "⏰"
+        "user", "person", "member", "me" -> "🙋"
+        "users", "people", "group", "team" -> "👥"
+        "money", "cash", "dollar", "kitty", "pay", "wallet" -> "💰"
+        "dice", "random", "shuffle" -> "🎲"
+        "star", "favourite", "favorite" -> "⭐"
+        "trophy", "win", "winner", "award" -> "🏆"
+        "edit", "pencil", "write" -> "✏️"
+        "trash", "delete", "bin" -> "🗑️"
+        "bell", "remind", "reminder", "notify" -> "🔔"
+        "chat", "message", "comment" -> "💬"
+        "play", "start", "go" -> "▶️"
+        "stop", "end", "finish" -> "🏁"
+        "pin", "location", "map", "place" -> "📍"
+        "list", "clipboard", "todo" -> "📋"
+        "score", "number", "hash" -> "🔢"
+        "car", "drive", "driving" -> "🚗"
+        "gift", "present", "santa" -> "🎁"
+        "vote", "poll", "ballot" -> "🗳️"
+        "heart", "like", "love" -> "❤️"
+        "thumbs-up", "thumbsup", "yes", "in" -> "👍"
+        "skip", "next", "forward" -> "⏭️"
+        "undo", "back" -> "↩️"
+        "settings", "gear", "cog" -> "⚙️"
+        "football", "footy", "ball", "sport" -> "🏉"
+        "food", "pizza", "eat" -> "🍕"
+        "drink", "beer", "pub" -> "🍻"
+        "plane", "trip", "travel", "flight" -> "✈️"
+        "sparkles", "magic", "ai" -> "✨"
+        else -> "⚡"
+    }
+}

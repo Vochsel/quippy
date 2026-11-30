@@ -1,0 +1,1 @@
+{ "id": "weekly-video", "name": "Weekly video", "emoji": "🎥", "version": 1, "description": "A rotating weekly video. Knows whose turn it is, reminds only them, keeps the archive." }
