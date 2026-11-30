@@ -3,7 +3,8 @@ import SwiftUI
 /// DESIGN.md §6: the private AI answer that rises above the composer.
 struct WhisperCard: View {
     let state: WhisperState
-    var toolTitle: (String) -> String
+    var toolTitle: (WhisperAction) -> String
+    var spaceLabel: (WhisperAction) -> String? = { _ in nil }
     var onShare: () -> Void
     var onDismiss: () -> Void
 
@@ -61,7 +62,7 @@ struct WhisperCard: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         ForEach(Array(whisper.actions.enumerated()), id: \.offset) { _, action in
-                            WhisperActionRow(action: action, title: toolTitle(action.name))
+                            WhisperActionRow(action: action, title: toolTitle(action), spaceLabel: spaceLabel(action))
                         }
                     }
                 }
@@ -93,6 +94,7 @@ struct WhisperCard: View {
 struct WhisperActionRow: View {
     let action: WhisperAction
     let title: String
+    var spaceLabel: String? = nil
 
     private var detail: String {
         if !action.ok, let error = action.error { return error }
@@ -108,6 +110,9 @@ struct WhisperActionRow: View {
                 Text(title)
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.text)
+                if let spaceLabel {
+                    Text(spaceLabel).font(Theme.Fonts.caption).foregroundStyle(Theme.muted)
+                }
                 if !detail.isEmpty {
                     Text(detail)
                         .font(Theme.Fonts.caption)

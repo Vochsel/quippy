@@ -158,10 +158,12 @@ struct GroupSummary: Hashable, Identifiable {
     var members: [User]
     var spaces: [SpaceTile]
     var lastMessage: LastMessage?
+    /// Messages I haven't read, across all spaces.
+    var unread: Int
 }
 
 extension GroupSummary: Decodable {
-    enum CodingKeys: String, CodingKey { case id, name, emoji, inviteCode, memberCount, members, spaces, lastMessage }
+    enum CodingKeys: String, CodingKey { case id, name, emoji, inviteCode, memberCount, members, spaces, lastMessage, unread }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -172,6 +174,7 @@ extension GroupSummary: Decodable {
         memberCount = c.lenient(.memberCount, members.count)
         spaces = c.lossyArray(.spaces)
         lastMessage = c.optional(.lastMessage)
+        unread = c.lenient(.unread, 0)
     }
 }
 
@@ -296,12 +299,16 @@ struct Attention: Hashable, Identifiable {
     var text: String
     var due: Double?
     var actions: [QuickAction]
+    /// For cards on Today (present on `GET /api/home` items).
+    var spaceName: String?
+    var spaceEmoji: String?
+    var groupName: String?
 
     var id: String { "\(groupId)|\(spaceId)|\(userId)|\(text)" }
 }
 
 extension Attention: Decodable {
-    enum CodingKeys: String, CodingKey { case groupId, spaceId, userId, text, due, actions }
+    enum CodingKeys: String, CodingKey { case groupId, spaceId, userId, text, due, actions, spaceName, spaceEmoji, groupName }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         groupId = c.lenient(.groupId, "")
@@ -310,6 +317,9 @@ extension Attention: Decodable {
         text = c.lenient(.text, "")
         due = c.optional(.due)
         actions = c.lossyArray(.actions)
+        spaceName = c.optional(.spaceName)
+        spaceEmoji = c.optional(.spaceEmoji)
+        groupName = c.optional(.groupName)
     }
 }
 
@@ -391,12 +401,14 @@ struct Message: Hashable, Identifiable {
     var media: Media?
     var createdAt: Double
     var sharedBy: String?
+    /// Lounge event rows: the space they came from (tap to open).
+    var ref: String? = nil
 
     var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
 }
 
 extension Message: Decodable {
-    enum CodingKeys: String, CodingKey { case id, spaceId, seq, kind, userId, text, media, createdAt, sharedBy }
+    enum CodingKeys: String, CodingKey { case id, spaceId, seq, kind, userId, text, media, createdAt, sharedBy, ref }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -409,6 +421,7 @@ extension Message: Decodable {
         text = c.lenient(.text, "")
         createdAt = c.lenient(.createdAt, Date().timeIntervalSince1970 * 1000)
         sharedBy = c.optional(.sharedBy)
+        ref = c.optional(.ref)
     }
 }
 
@@ -419,16 +432,19 @@ struct WhisperAction: Hashable {
     var params: JSONValue
     var ok: Bool
     var error: String?
+    /// The space the action ran in (whispers asked in the lounge can act in any space).
+    var space: String?
 }
 
 extension WhisperAction: Decodable {
-    enum CodingKeys: String, CodingKey { case name, params, ok, error }
+    enum CodingKeys: String, CodingKey { case name, params, ok, error, space }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = c.lenient(.name, "action")
         params = c.lenient(.params, .object(JSONObject()))
         ok = c.lenient(.ok, false)
         error = c.optional(.error)
+        space = c.optional(.space)
     }
 }
 

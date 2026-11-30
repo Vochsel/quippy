@@ -172,24 +172,17 @@ struct GroupInfoView: View {
         }
     }
 
-    /// PROTOCOL.md has no leave endpoint yet; we try `POST /api/groups/:gid/leave` and
-    /// explain if the server doesn't support it.
+    /// `POST /api/groups/:gid/leave`, then back to Today.
     private func leave() {
+        let name = group?.name ?? "the group"
         Task {
             do {
-                try await app.api.post("/api/groups/\(store.groupId)/leave")
-                store.stop()
+                try await app.leave(groupId: store.groupId)
+                Haptics.success()
                 dismiss()
-                app.path = []
-                await app.refreshHome()
-                ToastCenter.shared.show("You left \(group?.name ?? "the group")")
-            } catch let error as APIError {
-                if case .server(let status, _) = error, status == 404 || status == 405 {
-                    ToastCenter.shared.show("This server doesn't support leaving groups yet.", style: .bad, duration: 2.6)
-                } else {
-                    ToastCenter.shared.show(error.userMessage, style: .bad)
-                }
+                ToastCenter.shared.show("You left \(name)")
             } catch {
+                Haptics.error()
                 ToastCenter.shared.show(error.userMessage, style: .bad)
             }
         }

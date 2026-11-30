@@ -52,6 +52,7 @@ enum Theme {
     }
 
     /// Rounded large/inline titles in navigation bars and the warm background everywhere.
+    @MainActor
     static func configureAppearance() {
         let nav = UINavigationBarAppearance()
         nav.configureWithTransparentBackground()

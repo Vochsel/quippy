@@ -135,7 +135,12 @@ export const SDK_SOURCE = String.raw`(function () {
       xhr.onload = function () {
         var body = {};
         try { body = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
-        if (xhr.status >= 200 && xhr.status < 300) resolve(body); else reject(new Error(body.error || 'Upload failed'));
+        if (xhr.status >= 200 && xhr.status < 300) {
+          // Store host-independent paths in app state, so friends reaching the
+          // server by a different address (LAN IP, custom domain) can load them.
+          try { var u = new URL(body.url); if (u.pathname.indexOf('/media/') === 0) body.url = u.pathname; } catch (e) { /* keep as is */ }
+          resolve(body);
+        } else reject(new Error(body.error || 'Upload failed'));
       };
       xhr.onerror = function () { reject(new Error('Upload failed — check your connection')); };
       xhr.send(file);

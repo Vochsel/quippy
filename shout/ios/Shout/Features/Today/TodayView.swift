@@ -113,14 +113,14 @@ struct AttentionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             HStack(alignment: .top, spacing: Theme.Spacing.m) {
-                EmojiBadge(emoji: tile?.emoji ?? group?.emoji ?? "📌", size: 46)
+                EmojiBadge(emoji: item.spaceEmoji ?? tile?.emoji ?? group?.emoji ?? "📌", size: 46)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.text)
                         .font(.system(size: 17, weight: .semibold, design: .rounded))
                         .foregroundStyle(Theme.text)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text([group?.name, tile?.name].compactMap { $0 }.joined(separator: " · "))
+                    Text([item.groupName ?? group?.name, item.spaceName ?? tile?.name].compactMap { $0 }.joined(separator: " · "))
                         .font(Theme.Fonts.caption)
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
@@ -219,6 +219,15 @@ struct GroupCard: View {
                     }
                 }
                 Spacer(minLength: Theme.Spacing.s)
+                if group.unread > 0 {
+                    Text(group.unread > 99 ? "99+" : "\(group.unread)")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.accentText)
+                        .padding(.horizontal, 7)
+                        .frame(minWidth: 22, minHeight: 22)
+                        .background(Theme.accent, in: Capsule())
+                        .accessibilityLabel("\(group.unread) unread")
+                }
                 FacePile(users: group.members, total: group.memberCount, size: 26, max: 4)
             }
             if !tiles.isEmpty {

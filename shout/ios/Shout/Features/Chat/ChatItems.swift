@@ -64,11 +64,12 @@ enum ChatItems {
         return items
     }
 
-    /// Lounge event rows come from `ctx.announce` in some space. The protocol doesn't say
-    /// which, so match the row's leading emoji (apps start events with their emoji, e.g.
+    /// The space a lounge event row came from: `message.ref` when the server sends it;
+    /// otherwise match the row's leading emoji (apps start events with their emoji, e.g.
     /// "⛳ Round finished") and then the space's name.
     static func originSpace(for event: Message, in spaces: [Space]) -> Space? {
         let candidates = spaces.filter { !$0.isLounge && !$0.archived }
+        if let ref = event.ref { return candidates.first { $0.id == ref } }
         let text = event.text.trimmingCharacters(in: .whitespaces)
         let byEmoji = candidates.filter { !$0.emoji.isEmpty && text.hasPrefix($0.emoji) }
         if byEmoji.count == 1 { return byEmoji[0] }

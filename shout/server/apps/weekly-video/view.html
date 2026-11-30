@@ -137,7 +137,7 @@ function heroView() {
     const cap = h('input', { placeholder: 'Caption (optional)', value: ui.caption, maxlength: 200, oninput: (e) => { ui.caption = e.target.value; } });
     return h('div', { class: 'card hero' }, top,
       h('div', { class: 'stack', style: 'margin-top:14px' },
-        h('video', { src: URL.createObjectURL(ui.file), controls: true, playsinline: true, muted: false }),
+        h('video', { src: URL.createObjectURL(ui.file), controls: true, playsinline: true, muted: false, style: 'max-height:34vh' }),
         cap,
         h('button', { class: 'btn', onclick: upload }, 'Post it'),
         h('button', { class: 'btn ghost', onclick: () => { ui.file = null; render(); } }, 'Choose another')));

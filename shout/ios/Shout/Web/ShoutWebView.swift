@@ -15,10 +15,10 @@ struct ShoutWebView: UIViewRepresentable {
     /// Changing `url` or `reloadKey` loads the page again.
     let url: URL?
     var reloadKey: String = ""
-    var onHaptic: (String) -> Void = { Haptics.play($0) }
-    var onOpenChat: () -> Void = {}
-    var onLoadingChange: (Bool) -> Void = { _ in }
-    var onError: (String) -> Void = { _ in }
+    var onHaptic: @MainActor (String) -> Void = { style in Haptics.play(style) }
+    var onOpenChat: @MainActor () -> Void = {}
+    var onLoadingChange: @MainActor (Bool) -> Void = { _ in }
+    var onError: @MainActor (String) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -66,6 +66,7 @@ struct ShoutWebView: UIViewRepresentable {
 
     // MARK: - Coordinator
 
+    @MainActor
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         var parent: ShoutWebView
         var loadedKey: String?

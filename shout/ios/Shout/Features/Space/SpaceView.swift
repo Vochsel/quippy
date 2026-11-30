@@ -69,6 +69,10 @@ struct SpaceView: View {
             .onAppear {
                 store.start()
                 app.visibleSpace = SpaceRef(groupId: groupId, spaceId: spaceId)
+            }
+            .task {
+                // Let the push transition finish before presenting the chat sheet.
+                try? await Task.sleep(nanoseconds: 350_000_000)
                 screen.chatPresented = true
             }
             .onDisappear {

@@ -30,6 +30,7 @@ struct ChatInputArea: View {
                 WhisperCard(
                     state: whisper,
                     toolTitle: toolTitle(for:),
+                    spaceLabel: actionSpaceLabel(for:),
                     onShare: share,
                     onDismiss: { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { composer.whisper = nil } }
                 )
@@ -78,9 +79,21 @@ struct ChatInputArea: View {
 
     // MARK: Actions
 
-    private func toolTitle(for name: String) -> String {
-        let tools = isLounge ? store.toolsBySpace.flatMap { $0.tools } : space.tools
-        return tools.first { $0.name == name }?.title ?? name.replacingOccurrences(of: "_", with: " ").capitalized
+    /// Title for a whisper action; `space` (when the server says where it ran) picks the app.
+    private func toolTitle(for action: WhisperAction) -> String {
+        let tools: [Tool]
+        if let spaceId = action.space, let actedIn = store.space(spaceId) {
+            tools = actedIn.tools
+        } else {
+            tools = isLounge ? store.toolsBySpace.flatMap { $0.tools } : space.tools
+        }
+        return tools.first { $0.name == action.name }?.title ?? action.name.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    /// "⛳ Golf" when an action ran in a different space than this chat.
+    private func actionSpaceLabel(for action: WhisperAction) -> String? {
+        guard let spaceId = action.space, spaceId != space.id, let actedIn = store.space(spaceId) else { return nil }
+        return "\(actedIn.emoji) \(actedIn.name)"
     }
 
     /// Chip / command tap: no params → run now; else open the action form.

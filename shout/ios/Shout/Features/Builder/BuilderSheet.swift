@@ -3,7 +3,7 @@ import SwiftUI
 /// DESIGN.md §7: New space / Change this app.
 ///
 /// Compose (templates or a description) → building (steps tick over on a timer while the
-/// 2–4 minute draft request runs) → result (editable name/emoji, live preview, tools,
+/// 1–5 minute draft request runs) → result (editable name/emoji, live preview, tools,
 /// playtest badge) → publish. With `changing`, publish updates that space in place.
 struct BuilderSheet: View {
     let store: GroupStore
@@ -408,7 +408,7 @@ private struct BuildingView: View {
 
     private static let steps = ["Designing the state", "Writing the actions", "Drawing the page", "Bots are playtesting…"]
     /// Seconds after which each step (except the last) shows as done. Real builds take
-    /// 2–4 minutes; the last step keeps spinning until the server answers.
+    /// 1–5 minutes; the last step keeps spinning until the server answers.
     private static let doneAt: [TimeInterval] = [20, 55, 95]
 
     static func clock(_ seconds: TimeInterval) -> String {
@@ -467,7 +467,7 @@ private struct BuildingView: View {
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 .padding(.horizontal, Theme.Spacing.l)
 
-                Text(elapsed < 150 ? "Usually 2–4 minutes. You can keep this open." : "Still going — bots are being thorough · \(Self.clock(elapsed))")
+                Text(elapsed < 150 ? "Usually 1–5 minutes. Keep Shout open while it builds." : "Still going — bots are being thorough · \(Self.clock(elapsed))")
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(Theme.muted)
                     .contentTransition(.numericText())

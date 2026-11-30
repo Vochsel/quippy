@@ -10,7 +10,7 @@ struct SpacePageView: View {
     let space: Space
     /// Height in points covered by the chat sheet (page adds it as bottom padding).
     let inset: CGFloat
-    var onOpenChat: () -> Void = {}
+    var onOpenChat: @MainActor () -> Void = {}
 
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var colorScheme

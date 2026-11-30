@@ -58,7 +58,7 @@ struct APIClient {
     let baseURL: String
     let token: String?
 
-    /// `POST …/drafts` waits for the model and the bot playtest (2–4 minutes in practice).
+    /// `POST …/drafts` waits for the model and the bot playtest (1–5 minutes; PROTOCOL.md asks for ≥ 330 s).
     static let draftTimeout: TimeInterval = 360
 
     static let session: URLSession = {
@@ -219,6 +219,10 @@ extension APIClient {
         try await post("/api/groups/join", ["code": .string(code)])["group"].decode(GroupSummary.self)
     }
 
+    func leaveGroup(groupId: String) async throws {
+        try await post("/api/groups/\(groupId)/leave")
+    }
+
     func snapshot(groupId: String) async throws -> Snapshot {
         try await get("/api/groups/\(groupId)").decode(Snapshot.self)
     }
@@ -281,18 +285,18 @@ extension APIClient {
         try await post("/api/groups/\(groupId)/spaces/\(spaceId)/ask", ["text": .string(text)], timeout: 150)["whisper"].decode(Whisper.self)
     }
 
-    /// REST twin of the socket's `share` (implemented by the server; not in PROTOCOL.md's table).
+    /// REST twin of the socket's `share`.
     func share(groupId: String, spaceId: String, whisperId: String) async throws -> Message? {
         let json = try await post("/api/groups/\(groupId)/spaces/\(spaceId)/share", ["whisperId": .string(whisperId)])
         return try? json["message"].decode(Message.self)
     }
 
-    /// Server-side mute for a space's push notifications (server extension; best effort).
+    /// No pushes from this space for me.
     func setMuted(groupId: String, spaceId: String, muted: Bool) async throws {
         try await post("/api/groups/\(groupId)/spaces/\(spaceId)/mute", ["muted": .bool(muted)])
     }
 
-    /// Stop pushes to this device (server extension: `DELETE /api/me/devices/:token`).
+    /// Stop pushes to this device (sign-out / notifications off).
     func removeDevice(token: String) async throws {
         let escaped = token.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? token
         try await request("DELETE", "/api/me/devices/\(escaped)")
@@ -312,7 +316,7 @@ extension APIClient {
         return apps.elements
     }
 
-    /// Slow (2–4 minutes): the model writes the app, then bots playtest it.
+    /// Slow (1–5 minutes): the model writes the app, then bots playtest it.
     /// `theme`/`inset` shape the returned `previewUrl` (the server accepts them alongside the prompt).
     func createDraft(groupId: String, prompt: String, spaceId: String?, theme: String = "light", inset: Int = 0) async throws -> Draft {
         var body = JSONObject()

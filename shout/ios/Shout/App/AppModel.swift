@@ -174,6 +174,16 @@ final class AppModel {
         return store
     }
 
+    /// Leave a group: the server drops me, we close its socket and go back to Today.
+    func leave(groupId: String) async throws {
+        try await api.leaveGroup(groupId: groupId)
+        stores.removeValue(forKey: groupId)?.stop()
+        path = []
+        homeGroups.removeAll { $0.id == groupId }
+        attention.removeAll { $0.groupId == groupId }
+        await refreshHome()
+    }
+
     func didBecomeActive() {
         guard isSignedIn else { return }
         for store in stores.values { store.resume() }
@@ -198,6 +208,16 @@ final class AppModel {
         path = [.group(groupId), .space(groupId, spaceId)]
     }
 
+    /// Root sheets can't present over a space's chat sheet, so pop to Today first.
+    func presentRootSheet(_ next: RootSheet) {
+        guard !path.isEmpty else { sheet = next; return }
+        path = []
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            sheet = next
+        }
+    }
+
     func handle(url: URL) {
         guard let link = DeepLink(url: url) else { return }
         handle(link)
@@ -210,7 +230,7 @@ final class AppModel {
                 pendingJoinCode = code
                 return
             }
-            sheet = .joinGroup(code: code)
+            presentRootSheet(.joinGroup(code: code))
         case .space(let groupId, let spaceId):
             guard isSignedIn, !onboardingActive else { return }
             openSpace(groupId: groupId, spaceId: spaceId)
@@ -236,8 +256,8 @@ final class AppModel {
 
     func isMuted(_ spaceId: String) -> Bool { mutedSpaces.contains(spaceId) }
 
-    /// Mutes pushes for a space: locally (foreground banners) and on the server when it
-    /// supports it (`POST …/spaces/:sid/mute`, an extension beyond PROTOCOL.md).
+    /// Mutes pushes for a space: on the server (`POST …/spaces/:sid/mute`) and locally
+    /// (foreground banners).
     func toggleMute(groupId: String, spaceId: String) {
         let muted = !mutedSpaces.contains(spaceId)
         if muted { mutedSpaces.insert(spaceId) } else { mutedSpaces.remove(spaceId) }
