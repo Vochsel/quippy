@@ -71,6 +71,8 @@ import com.example.shout.ui.chat.ChatEffects
 import com.example.shout.ui.chat.ChatTranscript
 import com.example.shout.ui.chat.ChatViewModel
 import com.example.shout.ui.chat.FullChat
+import com.example.shout.ui.chat.agentBusyText
+import com.example.shout.ui.chat.previewText
 import com.example.shout.ui.components.ErrorBanner
 import com.example.shout.ui.components.LocalToaster
 import com.example.shout.ui.components.ShoutCard
@@ -282,10 +284,13 @@ private fun SpaceWithApp(
     BackHandler(enabled = sheet.target != Detent.Peek) { sheet.animateTo(Detent.Peek, scope) }
 
     val last = live.messages[space.id]?.lastOrNull()
+    val busy = agentBusyText(live.agent, space.id)
     val peekText = when {
+        busy != null -> busy
         last == null -> "Chat about ${space.name}…"
         last.kind == "event" -> last.text
         last.kind == "ai" -> "✦ Shout: ${last.text}"
+        last.isAgent -> "✦ ${live.agent?.name ?: "Shout"}: ${last.previewText()}"
         else -> "${live.member(last.userId)?.name ?: "Someone"}: ${last.text.ifBlank { if (last.media?.isVideo == true) "🎥 Video" else "📷 Photo" }}"
     }
 

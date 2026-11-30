@@ -42,7 +42,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.example.shout.ui.components.Avatar
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,84 +120,168 @@ fun Composer(
     modifier: Modifier = Modifier,
     placeholder: String = "Message",
     onFocus: (() -> Unit)? = null,
+    mentions: List<MentionCandidate> = emptyList(),
+    onMentionsShown: () -> Unit = {},
 ) {
     val view = LocalView.current
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        IconButton(onClick = onAttach, modifier = Modifier.size(44.dp)) {
-            Icon(Icons.Filled.Add, contentDescription = "Attach photo or video", tint = Tokens.muted)
+    // Local TextFieldValue so we own the cursor: external changes (sent, command picked) put it at the
+    // end; picking a mention puts it right after the inserted "@Name ".
+    var local by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    val value = if (local.text == text) local else TextFieldValue(text, TextRange(text.length))
+    val token = if (askMode || text.startsWith("/")) null else mentionToken(value)
+    val suggestions = remember(token, mentions) {
+        if (token == null) emptyList() else {
+            val q = token.query.lowercase()
+            mentions.filter { q.isEmpty() || it.name.lowercase().startsWith(q) || it.name.lowercase().split(' ').any { w -> w.startsWith(q) } }
+                .take(6)
         }
-        val fieldBg = if (askMode) Tokens.accent.copy(alpha = 0.08f) else Tokens.surface2
-        BasicTextField(
-            value = text,
-            onValueChange = onText,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Tokens.text),
-            cursorBrush = SolidColor(Tokens.accent),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            maxLines = 6,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 44.dp)
-                .then(if (onFocus != null) Modifier.onFocusGained(onFocus) else Modifier),
-            decorationBox = { inner ->
-                Row(
+    }
+    LaunchedEffect(suggestions.isNotEmpty()) { if (suggestions.isNotEmpty()) onMentionsShown() }
+
+    Column(modifier.fillMaxWidth()) {
+        if (token != null && suggestions.isNotEmpty()) {
+            MentionList(suggestions, onPick = { c ->
+                val before = value.text.substring(0, token.start)
+                val after = value.text.substring(value.selection.end)
+                val insert = "@" + c.name + if (after.firstOrNull()?.isWhitespace() == true) "" else " "
+                val next = before + insert + after
+                val cursor = before.length + insert.length + if (after.firstOrNull()?.isWhitespace() == true) 1 else 0
+                local = TextFieldValue(next, TextRange(cursor.coerceAtMost(next.length)))
+                Haptics.light(view)
+                onText(next)
+            })
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            IconButton(onClick = onAttach, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.Filled.Add, contentDescription = "Attach photo or video", tint = Tokens.muted)
+            }
+            val fieldBg = if (askMode) Tokens.accent.copy(alpha = 0.08f) else Tokens.surface2
+            BasicTextField(
+                value = value,
+                onValueChange = { v ->
+                    local = v
+                    if (v.text != text) onText(v.text)
+                },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Tokens.text),
+                cursorBrush = SolidColor(Tokens.accent),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                maxLines = 6,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .then(if (onFocus != null) Modifier.onFocusGained(onFocus) else Modifier),
+                decorationBox = { inner ->
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShapeInput)
+                            .background(fieldBg)
+                            .then(if (askMode) Modifier.border(1.dp, Tokens.accent.copy(alpha = 0.35f), RoundedCornerShapeInput) else Modifier)
+                            .padding(start = 14.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f).padding(vertical = 11.dp)) {
+                            if (text.isEmpty()) {
+                                Text(
+                                    if (askMode) "Ask Shout privately…" else placeholder,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (askMode) Tokens.accent.copy(alpha = 0.7f) else Tokens.muted,
+                                    maxLines = 1,
+                                )
+                            }
+                            inner()
+                        }
+                        // ✦ toggle
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(if (askMode) Tokens.accent else androidx.compose.ui.graphics.Color.Transparent)
+                                .clickable { Haptics.light(view); onToggleAsk() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("✦", fontSize = 18.sp, color = if (askMode) Tokens.accentText else Tokens.accent, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+            )
+            Spacer(Modifier.width(6.dp))
+            val canSend = text.isNotBlank()
+            if (askMode) {
+                Box(
                     Modifier
-                        .clip(RoundedCornerShapeInput)
-                        .background(fieldBg)
-                        .then(if (askMode) Modifier.border(1.dp, Tokens.accent.copy(alpha = 0.35f), RoundedCornerShapeInput) else Modifier)
-                        .padding(start = 14.dp, end = 4.dp),
+                        .height(44.dp)
+                        .clip(Radius.capsule)
+                        .background(if (canSend) Tokens.accent else Tokens.accent.copy(alpha = 0.35f))
+                        .clickable(enabled = canSend) { onSend() }
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Ask", color = Tokens.accentText, style = MaterialTheme.typography.labelLarge) }
+            } else {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (canSend) Tokens.accent else Tokens.surface2)
+                        .clickable(enabled = canSend) { onSend() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
+                        tint = if (canSend) Tokens.accentText else Tokens.muted, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Someone the composer can @mention. The agent comes first. */
+data class MentionCandidate(
+    val id: String,
+    val name: String,
+    val color: String?,
+    val avatarUrl: String?,
+    val isAgent: Boolean = false,
+    val emoji: String? = null,
+)
+
+/** An `@query` being typed: [start] is the index of the `@`. */
+data class MentionToken(val start: Int, val query: String)
+
+/** The `@word` right before the cursor, if the cursor is at the end of one. */
+fun mentionToken(v: TextFieldValue): MentionToken? {
+    if (!v.selection.collapsed) return null
+    val cursor = v.selection.end.coerceIn(0, v.text.length)
+    val head = v.text.substring(0, cursor)
+    val at = head.lastIndexOf('@')
+    if (at < 0) return null
+    if (at > 0 && !head[at - 1].isWhitespace()) return null
+    val q = head.substring(at + 1)
+    if (q.length > 24 || q.any { it.isWhitespace() || it == '@' }) return null
+    return MentionToken(at, q)
+}
+
+@Composable
+private fun MentionList(items: List<MentionCandidate>, onPick: (MentionCandidate) -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = Radius.card, color = Tokens.surface, shadowElevation = 6.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Tokens.border),
+    ) {
+        LazyColumn(Modifier.heightIn(max = 240.dp)) {
+            items(items, key = { it.id }) { c ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPick(c) }.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.weight(1f).padding(vertical = 11.dp)) {
-                        if (text.isEmpty()) {
-                            Text(
-                                if (askMode) "Ask Shout privately…" else placeholder,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (askMode) Tokens.accent.copy(alpha = 0.7f) else Tokens.muted,
-                                maxLines = 1,
-                            )
-                        }
-                        inner()
-                    }
-                    // ✦ toggle
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (askMode) Tokens.accent else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable { Haptics.light(view); onToggleAsk() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("✦", fontSize = 18.sp, color = if (askMode) Tokens.accentText else Tokens.accent, fontWeight = FontWeight.Bold)
+                    if (c.isAgent) AgentAvatar(30.dp, c.emoji) else Avatar(c.name, c.color, c.avatarUrl, 30.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, style = MaterialTheme.typography.titleSmall, color = if (c.isAgent) Tokens.accent else Tokens.text, maxLines = 1)
+                        if (c.isAgent) Text("The group's agent · it answers here", style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     }
                 }
-            },
-        )
-        Spacer(Modifier.width(6.dp))
-        val canSend = text.isNotBlank()
-        if (askMode) {
-            Box(
-                Modifier
-                    .height(44.dp)
-                    .clip(Radius.capsule)
-                    .background(if (canSend) Tokens.accent else Tokens.accent.copy(alpha = 0.35f))
-                    .clickable(enabled = canSend) { onSend() }
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("Ask", color = Tokens.accentText, style = MaterialTheme.typography.labelLarge) }
-        } else {
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(if (canSend) Tokens.accent else Tokens.surface2)
-                    .clickable(enabled = canSend) { onSend() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send",
-                    tint = if (canSend) Tokens.accentText else Tokens.muted, modifier = Modifier.size(20.dp))
             }
         }
     }

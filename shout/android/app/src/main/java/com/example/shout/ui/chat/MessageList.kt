@@ -62,9 +62,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.example.shout.data.AgentInfo
 import com.example.shout.data.Media
 import com.example.shout.data.Member
 import com.example.shout.data.Message
+import com.example.shout.ui.media.ImageViewerDialog
 import com.example.shout.ui.LocalContainer
 import com.example.shout.ui.components.Avatar
 import com.example.shout.ui.theme.Radius
@@ -91,6 +93,8 @@ data class BubbleRow(
 ) : ChatRow
 data class EventRow(override val key: String, val msg: Message) : ChatRow
 data class AiRow(override val key: String, val msg: Message) : ChatRow
+/** AGENT.md: a message posted by the group's agent (`kind: "agent"`). */
+data class AgentRow(override val key: String, val msg: Message, val firstOfRun: Boolean) : ChatRow
 data class PendingRow(override val key: String, val p: PendingSend) : ChatRow
 
 private const val RUN_GAP_MS = 5 * 60_000L
@@ -105,9 +109,15 @@ fun buildRows(messages: List<Message>, pending: List<PendingSend>, meId: String?
             out += DayRow("day-${day}", Time.dayLabel(m.createdAt))
             lastDay = day
         }
-        when (m.kind) {
-            "event" -> out += EventRow(m.id, m)
-            "ai" -> out += AiRow(m.id, m)
+        when {
+            m.kind == "event" -> out += EventRow(m.id, m)
+            m.kind == "ai" -> out += AiRow(m.id, m)
+            m.isAgent -> {
+                val prev = messages.getOrNull(i - 1)
+                val joined = prev != null && prev.isAgent && Time.localDate(prev.createdAt) == day &&
+                    kotlin.math.abs(m.createdAt - prev.createdAt) < RUN_GAP_MS
+                out += AgentRow(m.id, m, firstOfRun = !joined)
+            }
             else -> {
                 val prev = messages.getOrNull(i - 1)
                 val next = messages.getOrNull(i + 1)
@@ -149,10 +159,28 @@ fun MessageList(
     startLabel: String = "This is the start of the chat",
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(vertical = 8.dp),
+    meId: String? = null,
+    agent: AgentInfo? = null,
+    busyLine: String? = null,
+    pressing: Set<String> = emptySet(),
+    nameOf: (String?) -> String? = { null },
+    onReact: ((messageId: String, emoji: String) -> Unit)? = null,
+    onPress: ((messageId: String, buttonId: String) -> Unit)? = null,
 ) {
     val memberById = remember(members) { members.associateBy { it.id } }
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    // Message whose card image is open full screen (looked up live, so a computer card keeps updating).
+    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val api = LocalContainer.current.api
+    val toggle: (String) -> Unit = { key -> expanded = if (expanded == key) null else key }
+    val reactions: @Composable (Message, Boolean) -> Unit = { m, mine ->
+        ReactionsUnder(
+            m, mine, meId, expanded == m.id,
+            onReact = onReact?.let { r -> { e: String -> expanded = null; r(m.id, e) } },
+            startPad = if (mine) 0.dp else 44.dp,
+        )
+    }
 
     // Page older messages when the top (= end of the reversed list) comes into view.
     val nearTop by remember(rows.size) {
@@ -172,6 +200,9 @@ fun MessageList(
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
         ) {
+            if (busyLine != null) {
+                item(key = "agent-busy") { AgentBusyLine(busyLine) }
+            }
             if (typingNames.isNotEmpty()) {
                 item(key = "typing") { TypingLine(typingNames) }
             }
@@ -179,13 +210,44 @@ fun MessageList(
                 when (row) {
                     is DayRow -> DaySeparator(row.label)
                     is EventRow -> EventCapsule(row.msg, onEventTap)
-                    is AiRow -> SharedAiRow(row.msg, memberById)
-                    is BubbleRow -> MessageBubble(
-                        row, memberById[row.msg.userId],
-                        showTime = expanded == row.key,
-                        onLongPress = { expanded = if (expanded == row.key) null else row.key },
-                        onOpenMedia = onOpenMedia,
-                    )
+                    is AiRow -> Column {
+                        SharedAiRow(row.msg, memberById, onLongPress = { toggle(row.key) })
+                        reactions(row.msg, false)
+                    }
+                    is AgentRow -> Column {
+                        AgentMessage(
+                            row, agent,
+                            showTime = expanded == row.key,
+                            onLongPress = { toggle(row.key) },
+                            nameOf = nameOf,
+                            imageUrl = row.msg.card?.image?.takeIf { it.isNotBlank() }?.let { api.resolveImage(it) },
+                            onOpenImage = { viewing = row.msg.id },
+                            pressing = pressing,
+                            onPress = onPress,
+                        )
+                        reactions(row.msg, false)
+                    }
+                    is BubbleRow -> Column {
+                        MessageBubble(
+                            row, memberById[row.msg.userId],
+                            showTime = expanded == row.key,
+                            onLongPress = { toggle(row.key) },
+                            onOpenMedia = onOpenMedia,
+                        )
+                        // Cards and buttons can ride on any message (AGENT.md); rare outside agent rows.
+                        if (row.msg.card != null || row.msg.buttons.isNotEmpty()) {
+                            CardBubble(
+                                row.msg, nameOf,
+                                imageUrl = row.msg.card?.image?.takeIf { it.isNotBlank() }?.let { api.resolveImage(it) },
+                                onOpenImage = { viewing = row.msg.id },
+                                pressing = pressing, onPress = onPress,
+                                modifier = Modifier
+                                    .align(if (row.mine) Alignment.End else Alignment.Start)
+                                    .padding(start = if (row.mine) 48.dp else 56.dp, end = if (row.mine) 12.dp else 48.dp, top = 4.dp),
+                            )
+                        }
+                        reactions(row.msg, row.mine)
+                    }
                     is PendingRow -> PendingBubble(row.p, onRetry, onDiscard)
                 }
             }
@@ -198,6 +260,19 @@ fun MessageList(
                     }
                 }
             }
+        }
+
+        viewing?.let { id ->
+            val m = rows.firstNotNullOfOrNull { r ->
+                when (r) {
+                    is AgentRow -> r.msg.takeIf { it.id == id }
+                    is BubbleRow -> r.msg.takeIf { it.id == id }
+                    else -> null
+                }
+            }
+            val url = m?.card?.image?.takeIf { it.isNotBlank() }?.let { api.resolveImage(it) }
+            if (url == null) viewing = null
+            else ImageViewerDialog(url, title = m.card?.title, onDismiss = { viewing = null })
         }
 
         val showJump by remember { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
@@ -248,10 +323,12 @@ private fun EventCapsule(m: Message, onTap: ((Message) -> Unit)?) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SharedAiRow(m: Message, members: Map<String, Member>) {
+private fun SharedAiRow(m: Message, members: Map<String, Member>, onLongPress: () -> Unit) {
     val by = m.sharedBy?.let { members[it]?.name ?: it } ?: "someone"
     val shape = Radius.bubble
+    val view = LocalView.current
     Column(Modifier.fillMaxWidth().padding(start = 56.dp, end = 48.dp, top = 6.dp, bottom = 6.dp)) {
         Box(
             Modifier
@@ -260,6 +337,7 @@ private fun SharedAiRow(m: Message, members: Map<String, Member>) {
                 .padding(1.dp)
                 .clip(shape)
                 .background(Tokens.surface)
+                .combinedClickable(onClick = {}, onLongClick = { Haptics.light(view); onLongPress() })
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Column {
@@ -338,6 +416,141 @@ private fun MessageBubble(
                 style = MaterialTheme.typography.labelSmall, color = Tokens.muted,
                 modifier = Modifier.padding(start = if (row.mine) 0.dp else 48.dp, top = 2.dp, end = 4.dp),
             )
+        }
+    }
+}
+
+/**
+ * A row from the group's agent: ✦ avatar on the gradient, its name in accent, and a surface bubble
+ * with a 1 dp gradient border holding the text, any card, and the card's buttons.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AgentMessage(
+    row: AgentRow,
+    agent: AgentInfo?,
+    showTime: Boolean,
+    onLongPress: () -> Unit,
+    nameOf: (String?) -> String?,
+    imageUrl: String?,
+    onOpenImage: () -> Unit,
+    pressing: Set<String>,
+    onPress: ((String, String) -> Unit)?,
+) {
+    val m = row.msg
+    val view = LocalView.current
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (row.firstOfRun) 8.dp else 2.dp)) {
+        if (row.firstOfRun) {
+            Text(
+                agent?.name?.ifBlank { null } ?: "Shout",
+                style = MaterialTheme.typography.labelMedium, color = Tokens.accent, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 48.dp, bottom = 2.dp),
+            )
+        }
+        Row(verticalAlignment = Alignment.Top) {
+            if (row.firstOfRun) AgentAvatar(36.dp, agent?.emoji) else Spacer(Modifier.width(36.dp))
+            Spacer(Modifier.width(8.dp))
+            BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                val maxW = maxWidth * 0.88f
+                val hasCard = m.card != null || m.buttons.isNotEmpty()
+                GradientBorderBox(
+                    Modifier
+                        .widthIn(max = maxW)
+                        .then(if (m.card != null) Modifier.width(maxW) else Modifier),
+                ) {
+                    Column(
+                        Modifier
+                            .combinedClickable(onClick = {}, onLongClick = { Haptics.light(view); onLongPress() })
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (m.text.isNotBlank() || !hasCard) {
+                            Text(m.text, style = MaterialTheme.typography.bodyLarge, color = Tokens.text)
+                        }
+                        m.card?.let { card ->
+                            val inner = m.text.isNotBlank()
+                            MessageCard(
+                                card, m.id, nameOf,
+                                onOpenImage = onOpenImage, imageUrl = imageUrl,
+                                modifier = if (inner) Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Tokens.surface2)
+                                    .padding(12.dp) else Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (m.buttons.isNotEmpty()) {
+                            CardButtons(
+                                m.buttons, active = m.buttonsActive && onPress != null,
+                                pressing = { b -> "${m.id}/${b.id}" in pressing },
+                                onPress = { b -> onPress?.invoke(m.id, b.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (showTime) {
+            Text(
+                Time.full(m.createdAt),
+                style = MaterialTheme.typography.labelSmall, color = Tokens.muted,
+                modifier = Modifier.padding(start = 48.dp, top = 2.dp),
+            )
+        }
+    }
+}
+
+/** A card (and its buttons) carried by a non-agent message, drawn as a small card under the bubble. */
+@Composable
+private fun CardBubble(
+    m: Message,
+    nameOf: (String?) -> String?,
+    imageUrl: String?,
+    onOpenImage: () -> Unit,
+    pressing: Set<String>,
+    onPress: ((String, String) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .widthIn(max = 320.dp)
+            .clip(Radius.card)
+            .background(Tokens.surface)
+            .border(1.dp, Tokens.border, Radius.card)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        m.card?.let { MessageCard(it, m.id, nameOf, onOpenImage = onOpenImage, imageUrl = imageUrl) }
+        if (m.buttons.isNotEmpty()) {
+            CardButtons(
+                m.buttons, active = m.buttonsActive && onPress != null,
+                pressing = { b -> "${m.id}/${b.id}" in pressing },
+                onPress = { b -> onPress?.invoke(m.id, b.id) },
+            )
+        }
+    }
+}
+
+/** Reaction pills under a bubble, plus the long-press picker when this message is selected. */
+@Composable
+private fun ReactionsUnder(
+    m: Message,
+    mine: Boolean,
+    meId: String?,
+    picking: Boolean,
+    onReact: ((String) -> Unit)?,
+    startPad: androidx.compose.ui.unit.Dp,
+) {
+    val hasPills = m.reactions.values.any { it.isNotEmpty() }
+    if (!hasPills && !(picking && onReact != null)) return
+    Column(
+        Modifier.fillMaxWidth().padding(start = 12.dp + startPad, end = 12.dp, top = 4.dp),
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+    ) {
+        if (hasPills) ReactionPills(m.reactions, meId, onReact)
+        if (picking && onReact != null) {
+            val chosen = m.reactions.filterValues { meId != null && meId in it }.keys
+            ReactionPicker(chosen, onPick = onReact)
         }
     }
 }

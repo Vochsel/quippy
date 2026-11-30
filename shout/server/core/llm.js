@@ -8,9 +8,9 @@ export class LLM {
 
   available() { return !!(this.cfg.baseUrl && this.cfg.model); }
 
-  async chat({ system, messages, user, smart = false, maxTokens = 1500, timeoutMs, json = false }) {
+  async chat({ system, messages, user, smart = false, maxTokens = 1500, timeoutMs, json = false, model: want }) {
     if (!this.available()) throw new Error('no-llm');
-    const model = smart && this.cfg.smartModel ? this.cfg.smartModel : this.cfg.model;
+    const model = want || (smart && this.cfg.smartModel ? this.cfg.smartModel : this.cfg.model);
     const body = {
       model,
       messages: [
@@ -35,13 +35,13 @@ export class LLM {
   }
 
   // One turn with OpenAI-style function tools. Returns { content, toolCalls, message }.
-  async chatTools({ system, messages, tools, maxTokens = 1200, timeoutMs }) {
+  async chatTools({ system, messages, tools, maxTokens = 1200, timeoutMs, model }) {
     if (!this.available()) throw new Error('no-llm');
     const res = await fetch(`${this.cfg.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(this.cfg.apiKey ? { authorization: `Bearer ${this.cfg.apiKey}` } : {}) },
       body: JSON.stringify({
-        model: this.cfg.model,
+        model: model || this.cfg.model,
         messages: [{ role: 'system', content: system }, ...messages],
         ...(tools.length ? { tools: tools.map((t) => ({ type: 'function', function: t })), tool_choice: 'auto' } : {}),
         max_tokens: maxTokens,

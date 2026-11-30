@@ -23,6 +23,8 @@ final class SpaceChannel {
     var readSeq = 0
     /// userId → when we last heard they were typing.
     var typing: [String: Date] = [:]
+    /// messageId → the card button being pressed (its buttons wait for the server).
+    var pressing: [String: String] = [:]
 
     init(spaceId: String) { self.spaceId = spaceId }
 
@@ -43,16 +45,36 @@ final class SpaceChannel {
         messages = byId.values.sorted { $0.seq == $1.seq ? $0.createdAt < $1.createdAt : $0.seq < $1.seq }
     }
 
-    func append(_ message: Message) {
+    /// Adds a new message, or **replaces** the one with the same id (AGENT.md: cards change
+    /// status and reactions change this way). Returns true when the message was new.
+    @discardableResult
+    func append(_ message: Message) -> Bool {
         if let index = messages.firstIndex(where: { $0.id == message.id }) {
-            messages[index] = message
-        } else if let last = messages.last, last.seq > message.seq {
+            var replacement = message
+            if replacement.seq == 0 { replacement.seq = messages[index].seq }
+            if replacement.spaceId.isEmpty { replacement.spaceId = messages[index].spaceId }
+            messages[index] = replacement
+            return false
+        }
+        // A change to a message older than the loaded window (e.g. someone reacted to an old
+        // message): it arrives with its page, and inserting it now would hide the gap.
+        if hasMore, let first = messages.first, message.seq < first.seq { return false }
+        if let last = messages.last, last.seq > message.seq {
             merge([message], replacingIfGap: false)
         } else {
             messages.append(message)
         }
         if let userId = message.userId { typing[userId] = nil }
+        return true
     }
+
+    /// Replaces a message we already have (no-op otherwise).
+    func replace(_ message: Message) {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        messages[index] = message
+    }
+
+    func message(_ id: String) -> Message? { messages.first { $0.id == id } }
 
     func activeTypers(now: Date = Date()) -> [String] {
         typing.filter { now.timeIntervalSince($0.value) < 5 }.map(\.key).sorted()
@@ -79,6 +101,8 @@ final class GroupStore {
     var loadError: String?
     /// Bumped once a second while someone is typing, so typing lines expire on time.
     var typingTick = 0
+    /// AGENT.md: the group's agent (nil on servers without one).
+    var agent: AgentInfo?
 
     @ObservationIgnored private var channels: [String: SpaceChannel] = [:]
     @ObservationIgnored private var socket: LiveSocket?
@@ -101,9 +125,18 @@ final class GroupStore {
     func space(_ id: String) -> Space? { spaces.first { $0.id == id } }
     func member(_ id: String?) -> Member? { id.flatMap { id in members.first { $0.id == id } } }
     func name(of userId: String?) -> String {
-        guard let userId else { return "Shout" }
+        guard let userId, userId != Self.agentReactor else { return agentName }
         if userId == me?.id { return me?.name ?? "You" }
         return member(userId)?.name ?? "Someone"
+    }
+    /// The agent's name ("Shout" unless the group renamed it).
+    var agentName: String { agent?.name ?? "Shout" }
+    /// The id the agent reacts with in `reactions`.
+    static let agentReactor = "agent"
+
+    /// `@` suggestions: the agent first, then members.
+    func mentionCandidates(_ query: String) -> [MentionCandidate] {
+        Mentions.candidates(query: query, agent: agent, members: members, myId: me?.id)
     }
     func isMe(_ userId: String?) -> Bool { userId != nil && userId == me?.id }
 
@@ -178,6 +211,7 @@ final class GroupStore {
         if let me = snapshot.me { self.me = me }
         members = snapshot.members
         online = Set(snapshot.online)
+        agent = snapshot.agent
         let previousSummaries = states.mapValues(\.summary)
         spaces = snapshot.spaces
         states = snapshot.states
@@ -209,8 +243,8 @@ final class GroupStore {
             apply(snapshot)
         case .message(let message):
             let channel = channel(message.spaceId)
-            channel.append(message)
-            if isMe(message.userId), let index = channel.pending.firstIndex(where: { $0.text == message.text && $0.media?.url == message.media?.url && !$0.failed }) {
+            let isNew = channel.append(message)
+            if isNew, isMe(message.userId), let index = channel.pending.firstIndex(where: { $0.text == message.text && $0.media?.url == message.media?.url && !$0.failed }) {
                 channel.pending.remove(at: index)
             }
         case .state(let spaceId, let state, _, _):
@@ -229,6 +263,8 @@ final class GroupStore {
             startTypingTimer()
         case .group(let group):
             self.group = group
+        case .agent(let agent):
+            self.agent = agent
         case .ack, .pong, .unknown:
             break
         }
@@ -334,6 +370,57 @@ final class GroupStore {
             message = try await api().share(groupId: groupId, spaceId: spaceId, whisperId: whisper.id)
         }
         if let message { channel(message.spaceId.isEmpty ? spaceId : message.spaceId).append(message) }
+    }
+
+    // MARK: Agent: reactions and card buttons
+
+    /// Toggles my `emoji` reaction: optimistic, then the server's replacement message wins.
+    /// Undoes the toggle and rethrows when the server says no.
+    func react(_ emoji: String, to messageId: String, in spaceId: String) async throws {
+        let channel = channel(spaceId)
+        let myId = me?.id
+        if let myId, let current = channel.message(messageId) {
+            channel.replace(current.togglingReaction(emoji, by: myId))
+        }
+        do {
+            var updated: Message?
+            if let socket, socket.isOpen {
+                let result = try await socket.request(["t": "react", "spaceId": .string(spaceId),
+                                                       "messageId": .string(messageId), "emoji": .string(emoji)])
+                updated = Self.message(in: result)
+            } else {
+                updated = try await api().react(groupId: groupId, spaceId: spaceId, messageId: messageId, emoji: emoji)
+            }
+            if let updated { channel.append(updated) }
+        } catch {
+            if let myId, let current = channel.message(messageId) {
+                channel.replace(current.togglingReaction(emoji, by: myId))
+            }
+            throw error
+        }
+    }
+
+    /// Presses a card button (approve / decline / an offer). Only one press per message at a time.
+    func press(_ buttonId: String, on messageId: String, in spaceId: String) async throws {
+        let channel = channel(spaceId)
+        guard channel.pressing[messageId] == nil else { return }
+        channel.pressing[messageId] = buttonId
+        defer { channel.pressing[messageId] = nil }
+        var updated: Message?
+        if let socket, socket.isOpen {
+            let result = try await socket.request(["t": "press", "spaceId": .string(spaceId), "messageId": .string(messageId),
+                                                   "buttonId": .string(buttonId)], timeout: 60)
+            updated = Self.message(in: result)
+        } else {
+            updated = try await api().press(groupId: groupId, spaceId: spaceId, messageId: messageId, buttonId: buttonId)
+        }
+        if let updated { channel.append(updated) }
+    }
+
+    /// An ack's `result` may be `{message}` or the message itself.
+    nonisolated static func message(in result: JSONValue) -> Message? {
+        if let message = try? result["message"].decode(Message.self) { return message }
+        return try? result.decode(Message.self)
     }
 
     func loadOlder(_ spaceId: String) async {

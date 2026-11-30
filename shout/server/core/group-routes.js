@@ -39,6 +39,7 @@ async function route(engine, request, id) {
   }
 
   if (!engine.exists) return err('No such group', 404);
+  if (id.origin) engine.lastOrigin = id.origin;
 
   // ----- pinned page -----
   if (parts[0] === 'v') {
@@ -70,7 +71,7 @@ async function route(engine, request, id) {
     const what = rest[2];
     if (!what && method === 'PATCH') return json({ space: engine.updateSpace(me, sid, body) });
     if (what === 'messages' && method === 'GET') return json(engine.history(sid, url.searchParams.get('before'), url.searchParams.get('limit')));
-    if (what === 'messages' && method === 'POST') return json({ message: engine.postMessage(me, sid, body) });
+    if (what === 'messages' && !rest[3] && method === 'POST') return json({ message: engine.postMessage(me, sid, body) });
     if (what === 'state' && method === 'GET') return json(engine.stateOf(sid));
     if (what === 'tools' && method === 'GET') {
       const s = engine.publicSpace(engine.space(sid) || (() => { throw new HttpError('No such space', 404); })());
@@ -87,6 +88,30 @@ async function route(engine, request, id) {
       return json(await viewUrl(engine, { origin: id.origin, userId: user.id, spaceId: sid, theme: body.theme, inset: body.inset }));
     }
     if (what === 'mute' && method === 'POST') { engine.setMuted(user.id, sid, !!body.muted); return json({ ok: true }); }
+    if (what === 'source' && method === 'GET') return json(engine.sourceOf(sid));
+    if (what === 'messages' && rest[3] && rest[4] === 'react' && method === 'POST') return json({ message: engine.react(user.id, sid, rest[3], body.emoji) });
+    if (what === 'messages' && rest[3] && rest[4] === 'press' && method === 'POST') return json({ message: await engine.press(me, sid, rest[3], String(body.buttonId || '')) });
+  }
+
+  // ----- the group agent -----
+  if (rest[0] === 'agent') {
+    if (!engine.agent) throw new HttpError('No agent on this server', 404);
+    if (rest.length === 1 && method === 'GET') return json({ agent: engine.agent.publicSettings() });
+    if (rest.length === 1 && method === 'PATCH') return json({ agent: engine.agent.update(body) });
+    if (rest[1] === 'tasks' && method === 'GET') return json({ tasks: engine.agent.listTasks() });
+    if (rest[1] === 'tasks' && rest[2] && method === 'DELETE') return json(engine.agent.cancelTask(rest[2]));
+    if (rest[1] === 'activity' && method === 'GET') return json({ activity: engine.agent.activity() });
+  }
+  if (rest[0] === 'secrets') {
+    if (!engine.agent) throw new HttpError('No agent on this server', 404);
+    if (rest.length === 1 && method === 'GET') return json({ secrets: engine.agent.listSecrets() });
+    if (rest.length === 1 && method === 'POST') return json(await engine.agent.addSecret(me, body));
+    if (rest[1] && method === 'DELETE') return json(engine.agent.removeSecret(rest[1]));
+  }
+  if (rest[0] === 'apps' && method === 'GET') {
+    const group = engine.meta.spaces.filter((x) => !x.archived && engine.apps.get(x.id)?.def.source === 'generated')
+      .map((x) => { const d = engine.apps.get(x.id).def; return { spaceId: x.id, name: d.name, emoji: d.emoji, description: d.description, version: d.version }; });
+    return json({ group });
   }
 
   if (rest[0] === 'drafts') {

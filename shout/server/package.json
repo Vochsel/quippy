@@ -8,6 +8,7 @@
     "node": ">=22.13"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^2.0.1",
     "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
     "quickjs-emscripten-core": "^0.32.0",
     "ws": "^8.23.1"

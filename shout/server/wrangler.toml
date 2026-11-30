@@ -4,6 +4,8 @@
 name = "shout"
 main = "worker/index.js"
 compatibility_date = "2025-09-01"
+# @cloudflare/puppeteer (the agent's computer) needs Node built-ins.
+compatibility_flags = ["nodejs_compat"]
 
 [build]
 command = "node scripts/bundle-apps.mjs"
@@ -23,6 +25,10 @@ SHOUT_DEFAULT_TZ = "Australia/Sydney"
 #   AI_GATEWAY_API_KEY    Vercel AI Gateway key (or LLM_BASE_URL + LLM_API_KEY)
 #   APNS_KEY_ID, APNS_TEAM_ID, APNS_PRIVATE_KEY, APNS_TOPIC   iOS push
 #   FCM_PROJECT_ID, FCM_SERVICE_ACCOUNT                         Android push
+
+# The group agent's computer: Cloudflare Browser Rendering.
+[browser]
+binding = "BROWSER"
 
 [[r2_buckets]]
 binding = "MEDIA"

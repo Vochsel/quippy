@@ -27,10 +27,18 @@ struct ChatRow: View {
                     if let origin { onOpenSpace?(origin.id) }
                 }
             case .ai:
-                SharedAIRow(message: message, sharedBy: sharerName(message))
+                SharedAIRow(message: message, sharedBy: sharerName(message), agentName: store.agentName,
+                            myId: store.me?.id, onReact: { react($0, to: message) })
+            case .agent:
+                AgentRow(message: message, layout: layout, agentName: store.agentName, agentEmoji: store.agent?.emoji,
+                         myId: store.me?.id, pressing: store.channel(spaceId).pressing[message.id],
+                         byName: personName, onOpenMedia: onOpenMedia,
+                         onReact: { react($0, to: message) },
+                         onPress: { press($0, on: message) })
             case .text, .media:
                 BubbleRow(message: message, layout: layout, member: store.member(message.userId),
-                          name: store.name(of: message.userId), onOpenMedia: onOpenMedia)
+                          name: store.name(of: message.userId), myId: store.me?.id, onOpenMedia: onOpenMedia,
+                          onReact: { react($0, to: message) })
             }
         case .pending(let pending):
             PendingRow(pending: pending,
@@ -38,6 +46,44 @@ struct ChatRow: View {
                        discard: { store.discard(pending, in: spaceId) },
                        onOpenMedia: onOpenMedia)
         }
+    }
+
+    /// Toggles my reaction (optimistic; the store undoes it if the server says no).
+    private func react(_ emoji: String, to message: Message) {
+        let store = store
+        let spaceId = spaceId
+        Task {
+            do {
+                try await store.react(emoji, to: message.id, in: spaceId)
+            } catch {
+                Haptics.error()
+                ToastCenter.shared.show(error.userMessage, style: .bad)
+            }
+        }
+    }
+
+    /// Approve / decline / an offer's button.
+    private func press(_ button: MessageButton, on message: Message) {
+        Haptics.light()
+        let store = store
+        let spaceId = spaceId
+        Task {
+            do {
+                try await store.press(button.id, on: message.id, in: spaceId)
+                Haptics.success()
+            } catch {
+                Haptics.error()
+                ToastCenter.shared.show(error.userMessage, style: .bad)
+            }
+        }
+    }
+
+    /// A card's `by` (a member id, "agent", or already a name) as a name.
+    private func personName(_ id: String) -> String {
+        if store.isMe(id) { return "you" }
+        if id == GroupStore.agentReactor { return store.agentName }
+        if let member = store.member(id) { return member.name }
+        return id.hasPrefix("u_") ? "someone" : id
     }
 
     /// `sharedBy` is a user id in PROTOCOL.md; fall back to showing it as a name.
@@ -73,7 +119,9 @@ struct BubbleRow: View {
     let layout: MessageLayout
     let member: Member?
     let name: String
+    var myId: String? = nil
     var onOpenMedia: (Media) -> Void
+    var onReact: (String) -> Void = { _ in }
 
     private let avatarSize: CGFloat = 30
 
@@ -95,21 +143,27 @@ struct BubbleRow: View {
                         .foregroundStyle(Color(hexString: member?.color, fallback: Theme.muted))
                         .padding(.leading, 6)
                 }
-                if let media = message.media {
-                    MediaThumbnail(media: media) { onOpenMedia(media) }
-                }
-                if !message.text.isEmpty {
-                    TextBubble(text: message.text, mine: layout.mine)
-                }
-            }
-            .contextMenu {
-                Section(Formatting.full(message.date)) {
+                VStack(alignment: layout.mine ? .trailing : .leading, spacing: 3) {
+                    if let media = message.media {
+                        MediaThumbnail(media: media) { onOpenMedia(media) }
+                    }
                     if !message.text.isEmpty {
-                        Button { UIPasteboard.general.string = message.text } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        TextBubble(text: message.text, mine: layout.mine)
                     }
-                    if let media = message.media, let url = media.resolvedURL {
-                        ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                }
+                .contextMenu {
+                    ReactionMenuItems(onReact: onReact)
+                    Section(Formatting.full(message.date)) {
+                        if !message.text.isEmpty {
+                            Button { UIPasteboard.general.string = message.text } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        }
+                        if let media = message.media, let url = media.resolvedURL {
+                            ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                        }
                     }
+                }
+                if !message.reactions.isEmpty {
+                    ReactionPills(reactions: message.reactions, myId: myId, onToggle: onReact)
                 }
             }
 
@@ -199,32 +253,41 @@ struct EventRow: View {
     }
 }
 
-/// `kind: "ai"` — a whisper someone shared: "✦ Shout" label, accent→amber border, footer.
+/// `kind: "ai"` — a whisper someone shared: "✦ <agent>" label, accent→amber border, footer, reactions.
 struct SharedAIRow: View {
     let message: Message
     let sharedBy: String
+    var agentName = "Shout"
+    var myId: String? = nil
+    var onReact: (String) -> Void = { _ in }
 
     var body: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("✦ Shout")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.aiGradient)
-                Text(Linkify.attributed(message.text, linkColor: Theme.accent))
-                    .font(Theme.Fonts.body)
-                    .foregroundStyle(Theme.text)
-                    .tint(Theme.accent)
-                Text("shared by \(sharedBy)")
-                    .font(Theme.Fonts.caption)
-                    .foregroundStyle(Theme.muted)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous).strokeBorder(Theme.aiGradient, lineWidth: 1))
-            .contextMenu {
-                Section(Formatting.full(message.date)) {
-                    Button { UIPasteboard.general.string = message.text } label: { Label("Copy", systemImage: "doc.on.doc") }
+            VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("✦ \(agentName)")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.aiGradient)
+                    Text(Linkify.attributed(message.text, linkColor: Theme.accent))
+                        .font(Theme.Fonts.body)
+                        .foregroundStyle(Theme.text)
+                        .tint(Theme.accent)
+                    Text("shared by \(sharedBy)")
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.muted)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous).strokeBorder(Theme.aiGradient, lineWidth: 1))
+                .contextMenu {
+                    ReactionMenuItems(onReact: onReact)
+                    Section(Formatting.full(message.date)) {
+                        Button { UIPasteboard.general.string = message.text } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    }
+                }
+                if !message.reactions.isEmpty {
+                    ReactionPills(reactions: message.reactions, myId: myId, onToggle: onReact)
                 }
             }
             Spacer(minLength: 40)
@@ -301,7 +364,7 @@ struct TypingLine: View {
     }
 }
 
-private struct TypingDots: View {
+struct TypingDots: View {
     @State private var phase = 0.0
 
     var body: some View {

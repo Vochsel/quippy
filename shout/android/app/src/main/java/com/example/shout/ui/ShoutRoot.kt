@@ -29,6 +29,7 @@ import androidx.navigation.navArgument
 import com.example.shout.AppContainer
 import com.example.shout.DeepLink
 import com.example.shout.ui.agent.AgentScreen
+import com.example.shout.ui.agent.AgentSettingsScreen
 import com.example.shout.ui.components.LocalToaster
 import com.example.shout.ui.components.Toaster
 import com.example.shout.ui.group.GroupInfoScreen
@@ -51,6 +52,7 @@ object Routes {
     const val PROFILE = "profile"
     fun group(gid: String) = "group/$gid"
     fun groupInfo(gid: String) = "group/$gid/info"
+    fun agentSettings(gid: String) = "group/$gid/agent"
     fun space(gid: String, sid: String) = "space/$gid/$sid"
     fun agent(gid: String, sid: String) = "agent/$gid/$sid"
     fun media(url: String, type: String) = "media?url=${Uri.encode(url)}&type=${Uri.encode(type)}"
@@ -168,6 +170,13 @@ private fun ShoutNav(container: AppContainer, startSignedIn: Boolean) {
                 gid = gid,
                 onBack = { nav.popBackStack() },
                 onLeft = { nav.resetTo(Routes.TODAY) },
+                onAgent = { nav.navigate(Routes.agentSettings(gid)) },
+            )
+        }
+        composable("group/{gid}/agent", arguments = listOf(navArgument("gid") { type = NavType.StringType })) { e ->
+            AgentSettingsScreen(
+                gid = e.arguments?.getString("gid").orEmpty(),
+                onBack = { nav.popBackStack() },
             )
         }
         composable(

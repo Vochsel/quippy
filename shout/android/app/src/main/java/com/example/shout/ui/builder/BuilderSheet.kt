@@ -86,7 +86,8 @@ import kotlinx.coroutines.launch
 
 sealed interface BuildPhase {
     data object Pick : BuildPhase
-    data class Building(val prompt: String, val startedAt: Long) : BuildPhase
+    /** [template] is set when remixing a template (AGENT.md `POST …/drafts {prompt, templateId}`). */
+    data class Building(val prompt: String, val startedAt: Long, val template: AppRef? = null) : BuildPhase
     data class Result(val draft: Draft) : BuildPhase
 }
 
@@ -126,12 +127,20 @@ class BuilderViewModel(private val c: AppContainer, val gid: String, val changeS
 
     var theme: String = "light"
 
-    fun build() {
+    /**
+     * "Start from a template": with no description, create the space from the template as it is;
+     * with one, remix the template into a new app (then preview + publish like any build).
+     */
+    fun pickTemplate(app: AppRef, onOpen: (String) -> Unit) {
+        if (ui.value.prompt.isBlank()) createSpace(app.id, null, null, onOpen) else build(template = app)
+    }
+
+    fun build(template: AppRef? = null) {
         val prompt = ui.value.prompt.trim()
         if (prompt.isEmpty()) return
-        ui.update { it.copy(phase = BuildPhase.Building(prompt, System.currentTimeMillis()), error = null) }
+        ui.update { it.copy(phase = BuildPhase.Building(prompt, System.currentTimeMillis(), template), error = null) }
         buildJob = viewModelScope.launch {
-            runCatching { c.api.createDraft(gid, prompt, changeSpaceId, theme) }
+            runCatching { c.api.createDraft(gid, prompt, changeSpaceId, theme, templateId = template?.id) }
                 .onSuccess { d -> ui.update { it.copy(phase = BuildPhase.Result(d)) } }
                 .onFailure { e -> ui.update { it.copy(phase = BuildPhase.Pick, error = e.message ?: "The build failed. Try again?") } }
         }
@@ -243,19 +252,26 @@ private fun PickPhase(ui: BuilderUi, vm: BuilderViewModel, changeSpace: Space?, 
     )
 
     if (changeSpace == null) {
-        Text("Start with", style = MaterialTheme.typography.titleMedium, color = Tokens.text)
-        val builtins = ui.apps.ifEmpty {
+        val remixing = ui.prompt.isNotBlank()
+        Text("Start from a template", style = MaterialTheme.typography.titleMedium, color = Tokens.text)
+        val templates = ui.apps.ifEmpty {
             listOf(AppRef("golf", "Golf", "⛳"), AppRef("weekly-video", "Weekly video", "🎥"))
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            builtins.forEach { a ->
-                TemplateTile(a.emoji, a.name, a.description, enabled = !ui.busy) {
+            templates.forEach { a ->
+                TemplateTile(a.emoji, a.name, a.description, enabled = !ui.busy, badge = if (remixing) "Remix ✦" else null) {
                     Haptics.light(view)
-                    vm.createSpace(a.id, null, null, onOpenSpace)
+                    vm.pickTemplate(a, onOpenSpace)
                 }
             }
             TemplateTile("💬", "Just chat", "A plain chat space", enabled = !ui.busy) { justChat = true }
         }
+        Text(
+            if (remixing) "Tap a template to remix it with your description below."
+            else "Tap one to start it as it is, or describe a twist below first to remix it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (remixing) Tokens.accent else Tokens.muted,
+        )
         Spacer(Modifier.height(4.dp))
         Text("Or describe it", style = MaterialTheme.typography.titleMedium, color = Tokens.text)
     } else if (app != null) {
@@ -284,7 +300,7 @@ private fun PickPhase(ui: BuilderUi, vm: BuilderViewModel, changeSpace: Space?, 
         }
     }
     ui.error?.let { ErrorBanner(it) }
-    PrimaryButton("Build it ✦", onClick = vm::build, modifier = Modifier.fillMaxWidth(), enabled = ui.prompt.isNotBlank() && !ui.busy)
+    PrimaryButton("Build it ✦", onClick = { vm.build() }, modifier = Modifier.fillMaxWidth(), enabled = ui.prompt.isNotBlank() && !ui.busy)
     Text("Building takes a few minutes. Bots playtest it before you see it.", style = MaterialTheme.typography.bodySmall)
 
     if (justChat) {
@@ -312,18 +328,26 @@ private fun PickPhase(ui: BuilderUi, vm: BuilderViewModel, changeSpace: Space?, 
 }
 
 @Composable
-private fun TemplateTile(emoji: String, title: String, sub: String, enabled: Boolean, onClick: () -> Unit) {
+private fun TemplateTile(emoji: String, title: String, sub: String, enabled: Boolean, badge: String? = null, onClick: () -> Unit) {
     Column(
         Modifier
             .width(148.dp)
             .height(96.dp)
             .clip(Radius.card)
             .background(Tokens.surface)
-            .border(1.dp, Tokens.border, Radius.card)
+            .border(1.dp, if (badge != null) Tokens.accent.copy(alpha = 0.6f) else Tokens.border, Radius.card)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(12.dp),
     ) {
-        Text(emoji, fontSize = 26.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(emoji, fontSize = 26.sp, modifier = Modifier.weight(1f))
+            if (badge != null) {
+                Text(
+                    badge, style = MaterialTheme.typography.labelSmall, color = Tokens.accent, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(Radius.capsule).background(Tokens.accent.copy(alpha = 0.12f)).padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(4.dp))
         Text(title, style = MaterialTheme.typography.titleSmall, color = Tokens.text, maxLines = 1)
         if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), maxLines = 1)
@@ -343,7 +367,10 @@ private fun BuildingPhase(p: BuildPhase.Building, onCancel: () -> Unit) {
     val shift by t.animateFloat(0f, 1f, infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Reverse), label = "shift")
     val current = Steps.indexOfLast { elapsed >= it.second }
 
-    Text("Building…", style = MaterialTheme.typography.headlineMedium, color = Tokens.text)
+    Text(
+        p.template?.let { "Remixing ${it.emoji} ${it.name}…" } ?: "Building…",
+        style = MaterialTheme.typography.headlineMedium, color = Tokens.text,
+    )
     Text("“${p.prompt}”", style = MaterialTheme.typography.bodyMedium, color = Tokens.muted, maxLines = 3)
     Box(
         Modifier

@@ -115,6 +115,18 @@ struct APIClient {
         try await request("PATCH", path, body: body)
     }
 
+    @discardableResult
+    func delete(_ path: String) async throws -> JSONValue {
+        try await request("DELETE", path)
+    }
+
+    /// A path segment from user-chosen text (secret names, ids).
+    static func segment(_ text: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#")
+        return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
+    }
+
     private func perform<T>(_ work: () async throws -> T) async throws -> T {
         do {
             return try await work()
@@ -310,18 +322,23 @@ extension APIClient {
         return (url, json["expiresAt"].double)
     }
 
+    /// `GET /api/apps`: the templates (Golf and Weekly video are templates, AGENT.md).
     func apps() async throws -> [AppRef] {
         let json = try await get("/api/apps")
-        let apps: LossyArray<AppRef> = (try? json["apps"].decode()) ?? LossyArray(elements: [])
+        let key = json["apps"].isNull ? "templates" : "apps"
+        let apps: LossyArray<AppRef> = (try? json[key].decode()) ?? LossyArray(elements: [])
         return apps.elements
     }
 
     /// Slow (1–5 minutes): the model writes the app, then bots playtest it.
     /// `theme`/`inset` shape the returned `previewUrl` (the server accepts them alongside the prompt).
-    func createDraft(groupId: String, prompt: String, spaceId: String?, theme: String = "light", inset: Int = 0) async throws -> Draft {
+    /// `templateId` (AGENT.md) remixes a template into a new space.
+    func createDraft(groupId: String, prompt: String, spaceId: String?, templateId: String? = nil,
+                     theme: String = "light", inset: Int = 0) async throws -> Draft {
         var body = JSONObject()
         body["prompt"] = .string(prompt)
         if let spaceId { body["spaceId"] = .string(spaceId) }
+        if let templateId { body["templateId"] = .string(templateId) }
         body["theme"] = .string(theme)
         body["inset"] = .number(Double(inset))
         return try await post("/api/groups/\(groupId)/drafts", .object(body), timeout: Self.draftTimeout)["draft"].decode(Draft.self)
@@ -333,6 +350,80 @@ extension APIClient {
         if let name, !name.isEmpty { body["name"] = .string(name) }
         if let emoji, !emoji.isEmpty { body["emoji"] = .string(emoji) }
         return try await post("/api/groups/\(groupId)/drafts/\(draftId)/publish", .object(body), timeout: 60)["space"].decode(Space.self)
+    }
+
+    // MARK: Agent (AGENT.md)
+
+    private func messagePath(_ groupId: String, _ spaceId: String, _ messageId: String) -> String {
+        "/api/groups/\(groupId)/spaces/\(spaceId)/messages/\(Self.segment(messageId))"
+    }
+
+    /// Toggles my `emoji` reaction (REST twin of the socket's `react`).
+    func react(groupId: String, spaceId: String, messageId: String, emoji: String) async throws -> Message? {
+        let json = try await post(messagePath(groupId, spaceId, messageId) + "/react", ["emoji": .string(emoji)])
+        return try? json["message"].decode(Message.self)
+    }
+
+    /// Presses a card button: approve / decline / an offer (REST twin of the socket's `press`).
+    func press(groupId: String, spaceId: String, messageId: String, buttonId: String) async throws -> Message? {
+        let json = try await post(messagePath(groupId, spaceId, messageId) + "/press", ["buttonId": .string(buttonId)], timeout: 60)
+        return try? json["message"].decode(Message.self)
+    }
+
+    func agentSettings(groupId: String) async throws -> AgentSettings {
+        try await get("/api/groups/\(groupId)/agent")["agent"].decode(AgentSettings.self)
+    }
+
+    /// `PATCH /api/groups/:gid/agent` with only the fields that change.
+    func updateAgent(groupId: String, name: String? = nil, emoji: String? = nil, mode: AgentMode? = nil,
+                     allowedHosts: [String]? = nil) async throws -> AgentSettings? {
+        var body = JSONObject()
+        if let name { body["name"] = .string(name) }
+        if let emoji { body["emoji"] = .string(emoji) }
+        if let mode { body["mode"] = .string(mode.rawValue) }
+        if let allowedHosts { body["allowedHosts"] = .array(allowedHosts.map(JSONValue.string)) }
+        let json = try await patch("/api/groups/\(groupId)/agent", .object(body))
+        return try? json["agent"].decode(AgentSettings.self)
+    }
+
+    /// Names and descriptions only; values never leave the server.
+    func secrets(groupId: String) async throws -> [VaultSecret] {
+        let json = try await get("/api/groups/\(groupId)/secrets")
+        let secrets: LossyArray<VaultSecret> = (try? json["secrets"].decode()) ?? LossyArray(elements: [])
+        return secrets.elements
+    }
+
+    func addSecret(groupId: String, name: String, value: String, description: String?) async throws {
+        var body = JSONObject()
+        body["name"] = .string(name)
+        body["value"] = .string(value)
+        if let description, !description.isEmpty { body["description"] = .string(description) }
+        try await post("/api/groups/\(groupId)/secrets", .object(body))
+    }
+
+    func deleteSecret(groupId: String, name: String) async throws {
+        try await delete("/api/groups/\(groupId)/secrets/\(Self.segment(name))")
+    }
+
+    func agentTasks(groupId: String) async throws -> [AgentTask] {
+        let json = try await get("/api/groups/\(groupId)/agent/tasks")
+        let tasks: LossyArray<AgentTask> = (try? json["tasks"].decode()) ?? LossyArray(elements: [])
+        return tasks.elements
+    }
+
+    func cancelTask(groupId: String, taskId: String) async throws {
+        try await delete("/api/groups/\(groupId)/agent/tasks/\(Self.segment(taskId))")
+    }
+
+    /// Recent agent runs, newest first.
+    func agentActivity(groupId: String) async throws -> [AgentRun] {
+        let json = try await get("/api/groups/\(groupId)/agent/activity")
+        let runs: LossyArray<AgentRun> = (try? json["activity"].decode()) ?? LossyArray(elements: [])
+        return runs.elements
+    }
+
+    func spaceSource(groupId: String, spaceId: String) async throws -> AppSource {
+        try await get("/api/groups/\(groupId)/spaces/\(spaceId)/source").decode(AppSource.self)
     }
 
     /// Any HTTP answer at all means the address is a server we can talk to.

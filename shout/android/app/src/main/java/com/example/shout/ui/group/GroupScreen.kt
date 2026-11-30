@@ -67,6 +67,7 @@ import com.example.shout.ui.builder.BuilderSheet
 import com.example.shout.ui.chat.ChatEffects
 import com.example.shout.ui.chat.ChatViewModel
 import com.example.shout.ui.chat.FullChat
+import com.example.shout.ui.chat.previewText
 import com.example.shout.ui.chat.spaceForEvent
 import com.example.shout.ui.components.Dot
 import com.example.shout.ui.components.ErrorBanner
@@ -193,8 +194,8 @@ fun tileSummary(sp: Space, live: GroupLive): String {
     live.states[sp.id]?.summary?.takeIf { it.isNotBlank() }?.let { return it }
     val last = live.messages[sp.id]?.lastOrNull { it.kind != "event" } ?: live.messages[sp.id]?.lastOrNull()
     if (last != null) {
-        val who = live.member(last.userId)?.name
-        val body = last.text.ifBlank { if (last.media != null) "📎 Media" else "" }
+        val who = if (last.isAgent) "✦ ${live.agent?.name ?: "Shout"}" else live.member(last.userId)?.name
+        val body = last.previewText().ifBlank { if (last.media != null) "📎 Media" else "" }
         return if (who != null && last.kind != "event") "$who: $body" else body
     }
     return sp.app?.description?.takeIf { it.isNotBlank() } ?: "Nothing here yet"

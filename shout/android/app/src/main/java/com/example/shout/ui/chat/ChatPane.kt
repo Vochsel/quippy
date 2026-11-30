@@ -44,6 +44,18 @@ fun commandItems(live: GroupLive, sid: String): List<CommandItem> {
     return spaces.flatMap { sp -> sp.app?.tools.orEmpty().filter { !it.system }.map { CommandItem(sp, it) } }
 }
 
+/** `@` suggestions: the agent first (when it's on), then the other members by name. */
+fun mentionCandidates(live: GroupLive): List<MentionCandidate> {
+    val out = ArrayList<MentionCandidate>()
+    live.agent?.takeIf { it.enabled && it.name.isNotBlank() }?.let {
+        out += MentionCandidate("agent", it.name, null, null, isAgent = true, emoji = it.emoji)
+    }
+    live.members.filter { it.id != live.me?.id && it.name.isNotBlank() }
+        .sortedBy { it.name.lowercase() }
+        .forEach { out += MentionCandidate(it.id, it.name, it.color, it.avatarUrl) }
+    return out
+}
+
 /** Lounge event rows come from `ctx.announce` in some space; find which one to open. */
 fun spaceForEvent(live: GroupLive, m: Message): Space? {
     m.ref?.let { ref -> live.rail.firstOrNull { it.id == ref }?.let { return it } }
@@ -112,6 +124,7 @@ fun ChatTranscript(
 ) {
     val pending by vm.pending.collectAsStateWithLifecycle()
     val loadingOlder by vm.loadingOlder.collectAsStateWithLifecycle()
+    val pressing by vm.pressing.collectAsStateWithLifecycle()
     val messages = live.messages[vm.sid].orEmpty()
     val meId = live.me?.id
     val rows = remember(messages, pending, meId) { buildRows(messages, pending, meId) }
@@ -135,6 +148,13 @@ fun ChatTranscript(
             else -> "This is the start of ${space.emoji} ${space.name}"
         },
         listState = listState,
+        meId = meId,
+        agent = live.agent,
+        busyLine = agentBusyText(live.agent, vm.sid),
+        pressing = pressing,
+        nameOf = live::nameOf,
+        onReact = if (meId != null) vm::react else null,
+        onPress = vm::press,
     )
 }
 
@@ -213,6 +233,8 @@ fun ChatBottom(
             onAttach = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             placeholder = if (space?.isLounge == true) "Message ${live.group?.name ?: ""}".trim() else "Message",
             onFocus = onComposerFocus,
+            mentions = mentionCandidates(live),
+            onMentionsShown = onNeedsRoom,
         )
     }
 }

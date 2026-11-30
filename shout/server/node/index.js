@@ -23,6 +23,7 @@ import { LLM } from '../core/llm.js';
 import { createAI } from '../core/ai.js';
 import { createPusher } from '../core/push.js';
 import { rid } from '../core/util.js';
+import { playwrightComputer } from './computer.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = join(here, '..', 'web');
@@ -137,11 +138,21 @@ export async function startServer({ port = 8787, host = '0.0.0.0', dataDir, env 
 
   const engines = new Map();
   const timers = new Map();
+  const media = mediaStore(join(dir, 'media'), config.maxUploadBytes);
+  const computer = config.computer.enabled ? playwrightComputer({ log }) : null;
   function engineFor(gid) {
     let e = engines.get(gid);
     if (e) return e;
     e = new GroupEngine({
       gid, store: new GroupStore(sql, gid), sandbox, config, ai, log,
+      agentDeps: llm.available() ? {
+        llm, computer, allowPrivateHosts: config.computer.allowPrivateHosts,
+        saveMedia: async (bytes, type) => {
+          const key = `${gid}/${crypto.randomUUID().replace(/-/g, '')}.${type === 'image/png' ? 'png' : 'jpg'}`;
+          await media.put(key, new Blob([bytes]).stream(), type);
+          return `${e.lastOrigin || config.publicUrl || `http://localhost:${port}`}/media/${key}`;
+        },
+      } : null,
       notify: (ids, payload) => directory.notify(ids, payload),
       setWake: (at) => {
         clearTimeout(timers.get(gid));
@@ -158,7 +169,7 @@ export async function startServer({ port = 8787, host = '0.0.0.0', dataDir, env 
   const api = createApi({
     config, directory, sandbox,
     groups: { fetch: (gid, request, identity) => handleGroupRequest(engineFor(gid), request, identity) },
-    media: mediaStore(join(dir, 'media'), config.maxUploadBytes),
+    media,
     staticFile: staticFiles(),
   });
 
@@ -217,6 +228,7 @@ export async function startServer({ port = 8787, host = '0.0.0.0', dataDir, env 
     directory,
     async close() {
       for (const t of timers.values()) clearTimeout(t);
+      await computer?.shutdown?.();
       for (const c of wss.clients) c.terminate();
       await new Promise((r) => server.close(r));
       db.close();

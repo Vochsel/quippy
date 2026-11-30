@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -13,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -29,7 +32,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -50,6 +56,30 @@ fun MediaViewerScreen(url: String, type: String, onBack: () -> Unit) {
             onClick = onBack,
             modifier = Modifier.statusBarsPadding().padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)).align(Alignment.TopStart),
         ) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White) }
+    }
+}
+
+/**
+ * Full-screen image over the current screen (card screenshots). Unlike the media route it can show
+ * data: URLs and follows [url] as it changes, so a live computer card keeps updating while open.
+ */
+@Composable
+fun ImageViewerDialog(url: String, title: String? = null, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            ZoomableImage(url)
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.statusBarsPadding().padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)).align(Alignment.TopStart),
+            ) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White) }
+            if (!title.isNullOrBlank()) {
+                Text(
+                    title, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)
+                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
     }
 }
 

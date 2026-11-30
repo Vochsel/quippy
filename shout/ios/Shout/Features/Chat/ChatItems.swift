@@ -33,9 +33,17 @@ enum ChatItems {
         items.reserveCapacity(messages.count + pending.count + 8)
         var lastDay: Date?
 
+        /// Who a message's run belongs to: its sender, or the agent (AGENT.md agent rows).
+        func runOwner(_ message: Message) -> String? {
+            switch message.kind {
+            case .text, .media: return message.userId
+            case .agent: return "agent"
+            case .event, .ai: return nil
+            }
+        }
+
         func joinsRun(_ a: Message, _ b: Message) -> Bool {
-            guard a.kind == .text || a.kind == .media, b.kind == .text || b.kind == .media else { return false }
-            guard let userA = a.userId, userA == b.userId else { return false }
+            guard let ownerA = runOwner(a), ownerA == runOwner(b) else { return false }
             guard calendar.isDate(a.date, inSameDayAs: b.date) else { return false }
             return abs(b.date.timeIntervalSince(a.date)) < runGap
         }

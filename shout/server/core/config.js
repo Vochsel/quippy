@@ -19,6 +19,10 @@ export function buildConfig(env = {}) {
       model: env.LLM_MODEL || (gatewayKey ? 'anthropic/claude-sonnet-5.5' : ''),
       // App building wants the strongest coder.
       smartModel: env.LLM_SMART_MODEL || (gatewayKey ? 'anthropic/claude-fable-5.2' : ''),
+      // Cheap and fast: the agent's reactions and offers.
+      fastModel: env.LLM_FAST_MODEL || (gatewayKey ? 'anthropic/claude-haiku-5.5' : ''),
+      // Drives the agent's browser.
+      computerModel: env.LLM_COMPUTER_MODEL || '',
       timeoutMs: num(env.LLM_TIMEOUT_MS, 45000),
       buildTimeoutMs: num(env.LLM_BUILD_TIMEOUT_MS, 320000),
     },
@@ -31,5 +35,10 @@ export function buildConfig(env = {}) {
         : null,
     },
     maxUploadBytes: num(env.SHOUT_MAX_UPLOAD_MB, 100) * 1024 * 1024,
+    computer: {
+      // host:port pairs on private networks the agent's browser may open (demo sites).
+      allowPrivateHosts: (env.SHOUT_COMPUTER_ALLOW_PRIVATE || '').split(',').map((s) => s.trim()).filter(Boolean),
+      enabled: env.SHOUT_COMPUTER !== 'off',
+    },
   };
 }

@@ -75,6 +75,16 @@ export class GroupStore {
     this.sql.run('INSERT INTO g_messages (space_id, seq, group_id, json) VALUES (?, ?, ?, ?)', msg.spaceId, msg.seq, this.gid, JSON.stringify(msg));
   }
 
+  updateMessage(msg) {
+    this.sql.run('UPDATE g_messages SET json = ? WHERE space_id = ? AND seq = ?', JSON.stringify(msg), msg.spaceId, msg.seq);
+  }
+
+  message(spaceId, id) {
+    const rows = this.sql.all('SELECT json FROM g_messages WHERE space_id = ? ORDER BY seq DESC LIMIT 400', spaceId);
+    for (const r of rows) { const m = JSON.parse(r.json); if (m.id === id) return m; }
+    return null;
+  }
+
   messages(spaceId, before, limit) {
     const rows = before
       ? this.sql.all('SELECT json FROM g_messages WHERE space_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?', spaceId, before, limit)

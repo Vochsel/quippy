@@ -63,6 +63,8 @@ class ChatViewModel(private val c: AppContainer, val gid: String, val sid: Strin
     val askMode = MutableStateFlow(false)
     val form = MutableStateFlow<FormRequest?>(null)
     val loadingOlder = MutableStateFlow(false)
+    /** "messageId/buttonId" of card buttons waiting for the server. */
+    val pressing = MutableStateFlow<Set<String>>(emptySet())
 
     private val _events = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<ChatEvent> = _events.asSharedFlow()
@@ -185,6 +187,39 @@ class ChatViewModel(private val c: AppContainer, val gid: String, val sid: Strin
     fun markRead() {
         val last = live.value.messages[sid]?.lastOrNull() ?: return
         conn.markRead(sid, last.seq)
+    }
+
+    // ---- reactions & card buttons (AGENT.md) ----
+
+    /** Toggle my [emoji] on [messageId]: shown at once, then replaced by the server's copy. */
+    fun react(messageId: String, emoji: String) {
+        val l = live.value
+        val me = l.me?.id ?: return
+        val original = l.message(sid, messageId) ?: return
+        val who = original.reactions[emoji].orEmpty()
+        val nextWho = if (me in who) who - me else who + me
+        val next = LinkedHashMap(original.reactions).apply { if (nextWho.isEmpty()) remove(emoji) else put(emoji, nextWho) }
+        conn.replaceMessage(original.copy(reactions = next))
+        viewModelScope.launch {
+            runCatching { conn.react(sid, messageId, emoji) }
+                .onFailure { e ->
+                    // Put back what the server last said, unless it has already sent something newer.
+                    val now = live.value.message(sid, messageId)
+                    if (now?.reactions == next) conn.replaceMessage(now.copy(reactions = original.reactions))
+                    _events.tryEmit(ChatEvent.Error(e.message ?: "Couldn't react"))
+                }
+        }
+    }
+
+    fun press(messageId: String, buttonId: String) {
+        val key = "$messageId/$buttonId"
+        if (key in pressing.value) return
+        pressing.update { it + key }
+        viewModelScope.launch {
+            runCatching { conn.press(sid, messageId, buttonId) }
+                .onFailure { e -> _events.tryEmit(ChatEvent.Error(e.message ?: "That didn't work")) }
+            pressing.update { it - key }
+        }
     }
 
     // ---- private AI ----

@@ -6,6 +6,7 @@ import { rid, cleanText, tzOffsetMinutes, validTz, HttpError } from './util.js';
 import { validateParams, EMPTY_PARAMS } from './schema.js';
 import { AppError } from './sandbox.js';
 import { BUILTIN_APPS } from './builtin-apps.gen.js';
+import { GroupAgent } from './agent.js';
 
 const RECENT = 40;
 const PUSH_GAP_MS = 20000;
@@ -29,6 +30,9 @@ export class GroupEngine {
     this.whispers = new Map();
     this.previews = new Map(); // draftId -> { def, tools, st }
     this.lastPush = new Map();
+    this.lastOrigin = deps.config?.publicUrl || '';
+    // The group's agent (docs/AGENT.md). agentDeps: { llm, computer, saveMedia, allowPrivateHosts }
+    this.agent = deps.agentDeps ? new GroupAgent(this, { log: this.log, ...deps.agentDeps }) : null;
   }
 
   // ---------- lifecycle ----------
@@ -70,6 +74,21 @@ export class GroupEngine {
   }
 
   #save() { this.store.saveMeta(this.meta); }
+  saveMeta() { this.#save(); }
+
+  // Jobs for the agent (scheduled tasks) share the app scheduler.
+  scheduleJob({ key, spaceId, at, action, params }) {
+    this.meta.jobs = this.meta.jobs.filter((j) => j.key !== key);
+    this.meta.jobs.push({ id: rid('j'), key, spaceId, at, action, params: params || {} });
+    this.#save();
+    this.#armWake();
+  }
+
+  cancelJob(key) {
+    this.meta.jobs = this.meta.jobs.filter((j) => j.key !== key);
+    this.#save();
+    this.#armWake();
+  }
 
   // ---------- members ----------
 
@@ -168,9 +187,13 @@ export class GroupEngine {
     };
   }
 
-  createSpace(user, { name, emoji, appId } = {}) {
+  createSpace(user, { name, emoji, appId, copyFrom } = {}) {
     let def = null;
-    if (appId) {
+    if (copyFrom) {
+      const src = this.apps.get(copyFrom)?.def;
+      if (!src) throw new HttpError('That space has no app to copy');
+      def = { ...src, version: 1 };
+    } else if (appId) {
       const b = builtinApp(appId);
       if (b) def = { ...b };
       else if (String(appId).startsWith('d_')) {
@@ -369,7 +392,8 @@ export class GroupEngine {
     this.#save();
     for (const j of due) {
       try {
-        if (this.space(j.spaceId) && this.apps.has(j.spaceId)) this.act(null, j.spaceId, j.action, j.params, { system: true });
+        if (j.action === '__agent_task') this.agent?.runTask(j.params.taskId);
+        else if (this.space(j.spaceId) && this.apps.has(j.spaceId)) this.act(null, j.spaceId, j.action, j.params, { system: true });
       } catch (e) {
         this.log.warn?.(`scheduled ${j.action} failed: ${e.message}`);
       }
@@ -379,12 +403,14 @@ export class GroupEngine {
 
   // ---------- drafts (AI-built apps) ----------
 
-  async createDraft(user, { prompt, spaceId }) {
+  async createDraft(user, { prompt, spaceId, templateId }) {
     if (!this.ai) throw new HttpError('AI is not configured on this server', 503);
     const text = cleanText(prompt, 2000);
     if (!text) throw new HttpError('Describe what the space should do');
-    const base = spaceId ? this.apps.get(spaceId)?.def : null;
+    // Change a space's app, remix a template into a new space, or start fresh.
+    const base = spaceId ? this.apps.get(spaceId)?.def : templateId ? builtinApp(templateId) : null;
     if (spaceId && !base) throw new HttpError('That space has no app to change');
+    if (templateId && !spaceId && !base) throw new HttpError('Unknown template');
     let built;
     try {
       built = await this.ai.buildApp({
@@ -485,6 +511,70 @@ export class GroupEngine {
     this.broadcast({ t: 'message', message: msg });
   }
 
+  findMessage(sid, mid) {
+    const cached = (this.recent.get(sid) || []).find((m) => m.id === mid);
+    if (cached) return cached;
+    return this.store.message(sid, mid);
+  }
+
+  // Replace fields of a message and broadcast it (clients replace by id).
+  patchMessage(sid, mid, patch, { quiet = false } = {}) {
+    const m = this.findMessage(sid, mid);
+    if (!m) throw new HttpError('No such message', 404);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null || (Array.isArray(v) && !v.length && (k === 'buttons'))) delete m[k];
+      else m[k] = v;
+    }
+    this.store.updateMessage(m);
+    const list = this.recent.get(sid) || [];
+    const i = list.findIndex((x) => x.id === mid);
+    if (i >= 0) list[i] = m;
+    this.broadcast({ t: 'message', message: m });
+    if (!quiet) this.#save();
+    return m;
+  }
+
+  // A message from the group's agent, optionally with a card and buttons.
+  agentMessage(sid, text, { card = null, buttons = null } = {}) {
+    const space = this.#mustSpace(sid);
+    const msg = { id: rid('m'), spaceId: sid, seq: this.#nextSeq(sid), kind: 'agent', agent: true, userId: null, text: cleanText(text, 2000), media: null, createdAt: Date.now(), sharedBy: null, ref: null };
+    if (card) msg.card = card;
+    if (buttons?.length) msg.buttons = buttons;
+    this.#append(msg);
+    const name = this.agent?.settings().name || 'Shout';
+    if (msg.text || card?.type === 'approval') this.#pushMessage({ id: 'agent', name }, space, { ...msg, text: msg.text || `needs approval: ${card.title}` });
+    return msg;
+  }
+
+  // Toggle a reaction. who: member id or "agent". only: add (never remove).
+  react(who, sid, mid, emoji, { only = false } = {}) {
+    this.#mustSpace(sid);
+    const e = cleanText(emoji, 8);
+    if (!e) throw new HttpError('Pick an emoji');
+    const m = this.findMessage(sid, mid);
+    if (!m) throw new HttpError('No such message', 404);
+    const reactions = { ...(m.reactions || {}) };
+    const list = new Set(reactions[e] || []);
+    if (list.has(who)) { if (!only) list.delete(who); } else list.add(who);
+    if (list.size) reactions[e] = [...list]; else delete reactions[e];
+    return this.patchMessage(sid, mid, { reactions });
+  }
+
+  async press(user, sid, mid, buttonId) {
+    const m = this.findMessage(sid, mid);
+    if (!m || !m.buttons?.some((b) => b.id === buttonId)) throw new HttpError('That button is gone', 404);
+    if (m.card && m.card.status && m.card.status !== 'pending') throw new HttpError('Already decided');
+    if (!this.agent) throw new HttpError('No agent here');
+    await this.agent.press(user, sid, m, buttonId);
+    return this.findMessage(sid, mid);
+  }
+
+  sourceOf(sid) {
+    const a = this.apps.get(sid);
+    if (!a) throw new HttpError('This space has no app', 404);
+    return { name: a.def.name, emoji: a.def.emoji, version: a.def.version, source: a.def.source, logic: a.def.logic, html: a.def.html };
+  }
+
   #event(sid, text, ref = null) {
     const msg = { id: rid('m'), spaceId: sid, seq: this.#nextSeq(sid), kind: 'event', userId: null, text, media: null, createdAt: Date.now(), sharedBy: null, ref };
     this.#append(msg);
@@ -503,6 +593,7 @@ export class GroupEngine {
     this.#append(msg);
     this.#markRead(user.id, sid, msg.seq);
     this.#pushMessage(user, s, msg);
+    this.agent?.onHumanMessage(user, s, msg);
     return msg;
   }
 
@@ -545,10 +636,12 @@ export class GroupEngine {
     if (!q) throw new HttpError('Ask something');
     const id = rid('w');
     let reply;
-    if (!this.ai) {
-      reply = { text: "AI isn't set up on this server yet. You can still do anything with the / commands and chips.", actions: [] };
-    } else {
+    if (this.agent?.available) {
+      reply = await this.agent.turn({ spaceId: sid, user, trigger: 'whisper', text: `${user.name} asks you privately: ${q}`, privateReply: true });
+    } else if (this.ai) {
       reply = await this.ai.ask(this, user, sid, q);
+    } else {
+      reply = { text: "AI isn't set up on this server yet. You can still do anything with the / commands and chips.", actions: [] };
     }
     const whisper = { id, spaceId: sid, text: reply.text, actions: reply.actions || [], createdAt: Date.now() };
     this.whispers.set(id, { ...whisper, userId: user.id, question: q });
@@ -577,7 +670,7 @@ export class GroupEngine {
 
   snapshot(userId, viewSpaceId = null) {
     const me = this.member(userId);
-    const base = { t: 'snapshot', group: this.groupInfo(), me: me ? { id: me.id, name: me.name, color: me.color, avatarUrl: me.avatarUrl } : null, members: this.meta.members, online: [...this.#onlineSet()] };
+    const base = { t: 'snapshot', group: this.groupInfo(), me: me ? { id: me.id, name: me.name, color: me.color, avatarUrl: me.avatarUrl } : null, members: this.meta.members, online: [...this.#onlineSet()], agent: this.agent ? this.agent.info() : null };
     if (viewSpaceId) {
       if (String(viewSpaceId).startsWith('d_')) {
         const p = this.#previewFor(viewSpaceId);
@@ -681,6 +774,8 @@ export class GroupEngine {
         case 'ask': return reply(true, { result: await this.ask(user, msg.spaceId, msg.text) });
         case 'share': return reply(true, { result: this.share(user, msg.whisperId) });
         case 'history': return reply(true, { result: this.history(msg.spaceId, msg.before, msg.limit) });
+        case 'react': return reply(true, { result: this.react(user.id, msg.spaceId, msg.messageId, msg.emoji) });
+        case 'press': return reply(true, { result: await this.press(user, msg.spaceId, msg.messageId, msg.buttonId) });
         case 'read':
           if (this.space(msg.spaceId)) { this.#markRead(user.id, msg.spaceId, Number(msg.seq) || 0); this.#save(); }
           return;

@@ -11,6 +11,9 @@ struct ChatMessagesView: View {
     var onOpenSpace: ((String) -> Void)?
 
     @State private var atBottom = true
+    /// When the bottom last scrolled out of view: a card that grows (a computer card's new
+    /// step) pushes it out just before its change is seen, and should still be followed.
+    @State private var leftBottomAt = Date.distantPast
     @State private var topVisible = false
     @State private var pagingReady = false
     @State private var viewing: Media?
@@ -21,6 +24,7 @@ struct ChatMessagesView: View {
         let channel = channel
         let items = ChatItems.build(messages: channel.messages, pending: channel.pending, myId: store.me?.id)
         let typers = typingNames(channel)
+        let busy = store.agent?.busyText(in: space.id)
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -32,15 +36,22 @@ struct ChatMessagesView: View {
                             .id(item.id)
                     }
                     TypingLine(names: typers)
+                    if let busy {
+                        AgentBusyLine(text: busy)
+                    }
                     Color.clear
                         .frame(height: 1)
                         .id(Self.bottomID)
                         .onAppear { atBottom = true }
-                        .onDisappear { atBottom = false }
+                        .onDisappear {
+                            atBottom = false
+                            leftBottomAt = Date()
+                        }
                 }
                 .padding(.horizontal, Theme.Spacing.m)
                 .padding(.vertical, Theme.Spacing.s)
                 .animation(.easeOut(duration: 0.2), value: typers)
+                .animation(.easeOut(duration: 0.2), value: busy)
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
@@ -56,6 +67,17 @@ struct ChatMessagesView: View {
             }
             .onChange(of: typers) { _, names in
                 if !names.isEmpty, atBottom { withAnimation { proxy.scrollTo(Self.bottomID, anchor: .bottom) } }
+            }
+            .onChange(of: busy) { _, text in
+                if text != nil, atBottom { withAnimation { proxy.scrollTo(Self.bottomID, anchor: .bottom) } }
+            }
+            .onChange(of: channel.messages.last) { old, new in
+                // The last message was replaced (a card changed status, a computer card added a
+                // step, a reaction): stay pinned to the bottom if we were there.
+                guard let old, let new, old.id == new.id, old != new else { return }
+                if atBottom || Date().timeIntervalSince(leftBottomAt) < 0.6 {
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                }
             }
             .task(id: space.id) {
                 store.markRead(space.id)

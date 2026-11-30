@@ -88,6 +88,7 @@ enum Formatting {
     static func preview(_ message: Message) -> String {
         if !message.text.isEmpty { return message.text }
         if let media = message.media { return media.isVideo ? "🎬 Video" : "📷 Photo" }
+        if let card = message.card, !card.title.isEmpty { return card.title }
         return ""
     }
 

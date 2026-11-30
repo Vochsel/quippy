@@ -14,6 +14,8 @@ enum ServerEvent {
     case presence([String])
     case typing(spaceId: String, userId: String)
     case group(ShoutGroup)
+    /// AGENT.md: name/mode changed or busy status changed.
+    case agent(AgentInfo?)
     case pong
     case unknown(String)
 
@@ -41,6 +43,8 @@ enum ServerEvent {
             self = .typing(spaceId: json["spaceId"].string ?? "", userId: json["userId"].string ?? "")
         case "group":
             self = .group(try json["group"].decode(ShoutGroup.self))
+        case "agent":
+            self = .agent(try? json["agent"].decode(AgentInfo.self))
         case "pong":
             self = .pong
         default:

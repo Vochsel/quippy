@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.shout.data.GroupLive
 import com.example.shout.ui.LocalContainer
+import com.example.shout.ui.agent.AgentEntryCard
 import com.example.shout.ui.components.Avatar
 import com.example.shout.ui.components.Dot
 import com.example.shout.ui.components.LocalToaster
@@ -57,7 +58,7 @@ import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GroupInfoScreen(gid: String, onBack: () -> Unit, onLeft: () -> Unit) {
+fun GroupInfoScreen(gid: String, onBack: () -> Unit, onLeft: () -> Unit, onAgent: () -> Unit = {}) {
     val c = LocalContainer.current
     val vm: GroupViewModel = viewModel(key = "group-$gid") { GroupViewModel(c, gid) }
     val live by vm.live.collectAsStateWithLifecycle()
@@ -95,6 +96,11 @@ fun GroupInfoScreen(gid: String, onBack: () -> Unit, onLeft: () -> Unit) {
             }
             if (g != null) item {
                 InviteCard(g.name, g.inviteCode, c.api.baseUrl)
+                Spacer(Modifier.height(20.dp))
+            }
+            // AGENT.md: Group info → "✦ <name>" opens the agent's settings.
+            if (live.loaded) item {
+                AgentEntryCard(live, onClick = onAgent)
                 Spacer(Modifier.height(20.dp))
             }
             item { Text("Members", style = MaterialTheme.typography.titleLarge, color = Tokens.text, modifier = Modifier.padding(bottom = 8.dp)) }

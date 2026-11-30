@@ -16,6 +16,7 @@ import { Sandbox } from '../core/sandbox.js';
 import { LLM } from '../core/llm.js';
 import { createAI } from '../core/ai.js';
 import { createPusher } from '../core/push.js';
+import { browserRenderingComputer } from './computer.js';
 import { rid, b64url, b64urlDecode, utf8, err } from '../core/util.js';
 
 const sandbox = new Sandbox(() => newQuickJSWASMModuleFromVariant(newVariant(RELEASE_SYNC, { wasmModule })));
@@ -113,6 +114,16 @@ export class GroupDO extends DurableObject {
       gid, sandbox, config: this.config,
       store: new GroupStore(doSql(this.ctx.storage.sql), gid),
       ai: createAI({ llm: this.llm, sandbox }),
+      agentDeps: this.llm.available() ? {
+        llm: this.llm,
+        computer: this.config.computer.enabled ? browserRenderingComputer(this.env.BROWSER) : null,
+        allowPrivateHosts: this.config.computer.allowPrivateHosts,
+        saveMedia: async (bytes, type) => {
+          const key = `${gid}/${crypto.randomUUID().replace(/-/g, '')}.${type === 'image/png' ? 'png' : 'jpg'}`;
+          await this.env.MEDIA.put(key, bytes, { httpMetadata: { contentType: type } });
+          return `${this.engine?.lastOrigin || this.config.publicUrl}/media/${key}`;
+        },
+      } : null,
       notify: (ids, payload) => dir.notify(ids, payload),
       setWake: (at) => { (at == null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(at)).catch(() => {}); },
     });
@@ -201,8 +212,8 @@ export class DirectoryDO extends DurableObject {
   groupByCode(c) { return this.dir.groupByCode(c); }
   renameGroup(id, a) { return this.dir.renameGroup(id, a); }
   join(c, u) { return this.dir.join(c, u); }
-  leave(u, g) { return this.dir.leave(u, g); }
   addDevice(u, a) { return this.dir.addDevice(u, a); }
   removeDevice(t) { return this.dir.removeDevice(t); }
   notify(ids, payload) { return this.dir.notify(ids, payload); }
+  leave(u, g) { return this.dir.leave(u, g); }
 }
